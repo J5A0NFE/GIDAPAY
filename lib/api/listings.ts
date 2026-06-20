@@ -13,6 +13,7 @@ function mapRow(r: Record<string, unknown>): Listing {
     status: r.status as Listing["status"],
     createdAt: r.created_at as string,
     reservedAt: (r.reserved_at as string) ?? null,
+    reservedById: (r.reserved_by_id as string) ?? null,
     carbonValue: Number(r.carbon_value ?? 0),
     ownerId: r.owner_id as string,
     ownerUsername: (r.owner_username as string) ?? null,
@@ -70,14 +71,25 @@ export async function insertListing(row: InsertListingInput) {
   })
 }
 
-export async function reserveListing(id: string) {
-  return supabase
+export async function reserveListing(id: string, reservedById: string) {
+  const { data, error } = await supabase
     .from("listings")
     .update({
       status: "reserved",
       reserved_at: new Date().toISOString(),
+      reserved_by_id: reservedById,
     })
     .eq("id", id)
+    .eq("status", "available")
+    .select()
+  if (error) {
+    console.error("reserveListing error:", error.message || error)
+    return { error }
+  }
+  if (!data || data.length === 0) {
+    return { error: { message: "Listing not found or already reserved" } }
+  }
+  return { data, error: null }
 }
 
 export async function deleteListingAsOwner(id: string, ownerId: string) {

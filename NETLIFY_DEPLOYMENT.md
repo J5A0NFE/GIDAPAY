@@ -1,8 +1,9 @@
-# FoodShare - Netlify Deployment Rehberi
+# GıdaPay (GidaPay) - Netlify Deployment Rehberi
 
 ## Adim 1: Projeyi Indir
 
 v0'dan projeyi indir:
+
 1. Sag ustteki uc nokta menusune tikla
 2. "Download ZIP" secenegini sec
 3. ZIP dosyasini bir klasore cikar
@@ -11,7 +12,7 @@ v0'dan projeyi indir:
 
 ```bash
 # Klasore git
-cd foodshare-project
+cd gidapay
 
 # Git baslat
 git init
@@ -20,10 +21,10 @@ git init
 git add .
 
 # Ilk commit
-git commit -m "Initial commit - FoodShare"
+git commit -m "Initial commit - GidaPay"
 
 # GitHub'da yeni repo olustur ve bagla
-git remote add origin https://github.com/KULLANICI_ADIN/foodshare.git
+git remote add origin https://github.com/KULLANICI_ADIN/gidapay.git
 git branch -M main
 git push -u origin main
 ```
@@ -40,11 +41,13 @@ git push -u origin main
 
 Netlify'da su ayarlari yap:
 
-| Ayar | Deger |
-|------|-------|
-| **Build command** | `npm run build` |
-| **Publish directory** | `.next` |
-| **Node version** | `20` |
+
+| Ayar                  | Deger           |
+| --------------------- | --------------- |
+| **Build command**     | `npm run build` |
+| **Publish directory** | `.next`         |
+| **Node version**      | `20`            |
+
 
 ### 3.3 netlify.toml Dosyasi
 
@@ -70,9 +73,9 @@ SUPABASE_SERVICE_ROLE_KEY=eyJhbGciOiJIUzI1NiIsInR5cCI6...
 2. Projenizi sec (veya yeni olustur)
 3. Sol menude "Settings" > "API" tikla
 4. Orada bulacaksin:
-   - **Project URL** = `NEXT_PUBLIC_SUPABASE_URL`
-   - **anon public** = `NEXT_PUBLIC_SUPABASE_ANON_KEY`
-   - **service_role** = `SUPABASE_SERVICE_ROLE_KEY` (gizli tut!)
+  - **Project URL** = `NEXT_PUBLIC_SUPABASE_URL`
+  - **anon public** = `NEXT_PUBLIC_SUPABASE_ANON_KEY`
+  - **service_role** = `SUPABASE_SERVICE_ROLE_KEY` (gizli tut!)
 
 ## Adim 5: Deploy Et
 
@@ -91,7 +94,7 @@ SUPABASE_SERVICE_ROLE_KEY=eyJhbGciOiJIUzI1NiIsInR5cCI6...
 ### Environment Variables Calismiyorsa
 
 - Degiskenlerin basinda ve sonunda bosluk olmadigindan emin ol
-- `NEXT_PUBLIC_` ile baslayan degiskenler client-side'da gorunur
+- `NEXT_PUBLIC`_ ile baslayan degiskenler client-side'da gorunur
 - Diger degiskenler sadece server-side'da calisir
 
 ### Supabase Baglanti Hatasi
@@ -145,3 +148,4 @@ foodshare/
 - `.env.local` dosyasini ASLA GitHub'a yukleme!
 - `SUPABASE_SERVICE_ROLE_KEY` cok gizli, sadece server-side'da kullan
 - Her deploy'da environment variables otomatik yuklenir
+

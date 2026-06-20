@@ -1,4 +1,4 @@
-import { CO2_BY_CATEGORY } from "@/lib/constants/food-share"
+import { calculateFoodCo2Kg, formatCo2Kg } from "@/lib/emissions/food-co2"
 import type { Listing } from "@/lib/types/food-share"
 
 export function todayStr(): string {
@@ -36,13 +36,19 @@ export function haversineKm(
   return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a))
 }
 
-export function getCo2ForCategory(category: string): number {
-  return CO2_BY_CATEGORY[category] ?? 0.5
+/** Display CO₂ for a listing (uses stored carbon_value from DB). */
+export function getListingCo2Kg(listing: Listing): number {
+  if (listing.carbonValue > 0) return listing.carbonValue
+  return calculateFoodCo2Kg(listing.category, 1)
+}
+
+export function getCo2ForCategory(category: string, weightKg = 1): number {
+  return calculateFoodCo2Kg(category, weightKg)
 }
 
 export function co2TotalForListings(items: Listing[]): string {
-  const sum = items.reduce((s, p) => s + getCo2ForCategory(p.category), 0)
-  return sum.toFixed(1)
+  const sum = items.reduce((s, p) => s + getListingCo2Kg(p), 0)
+  return formatCo2Kg(sum)
 }
 
 const EMOJI: Record<string, string> = {

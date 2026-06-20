@@ -18,12 +18,11 @@ import {
 import { useFoodShare } from "@/contexts/food-share-context"
 import { useAuthContext } from "@/contexts/auth-context"
 import { CATEGORY_KEYS, COUNTRIES } from "@/lib/constants/food-share"
+import { useLocale } from "@/contexts/locale-context"
 import { ReviewDialog } from "./review-dialog"
 import { ChatDialog } from "./chat-dialog"
 import { toast } from "sonner"
 import type { Listing } from "@/lib/types/food-share"
-
-const statusFilters = ["All", "Available", "Reserved"] as const
 
 export function FoodListings() {
   const {
@@ -36,16 +35,23 @@ export function FoodListings() {
     userLng,
   } = useFoodShare()
   const { user, profile } = useAuthContext()
+  const { t, categoryLabel } = useLocale()
 
   const [viewMode, setViewMode] = useState<"grid" | "list">("grid")
 
-  const selectedCategory = filters.category || "All"
-  const selectedStatus: (typeof statusFilters)[number] =
+  const statusFilters = [
+    { key: "all" as const, label: t("listings.all") },
+    { key: "available" as const, label: t("listings.available") },
+    { key: "reserved" as const, label: t("listings.reserved") },
+  ]
+
+  const selectedCategory = filters.category || ""
+  const selectedStatus =
     filters.status === "available"
-      ? "Available"
+      ? "available"
       : filters.status === "reserved"
-        ? "Reserved"
-        : "All"
+        ? "reserved"
+        : "all"
 
   const [requestOpen, setRequestOpen] = useState(false)
   const [pendingListing, setPendingListing] = useState<Listing | null>(null)
@@ -63,6 +69,7 @@ export function FoodListings() {
       city: "",
       category: "",
       status: "",
+      scope: "",
     })
   }
 
@@ -70,32 +77,32 @@ export function FoodListings() {
     if (!pendingListing) return
     try {
       await reserveListingById(pendingListing.id)
-      toast.success("Item reserved!")
+      toast.success(t("listings.toastReserved"))
     } catch (e: unknown) {
-      toast.error(e instanceof Error ? e.message : "Failed")
+      toast.error(e instanceof Error ? e.message : t("listings.toastFailed"))
     }
     setPendingListing(null)
     setRequestOpen(false)
   }
 
   const handleDelete = async (id: string) => {
-    if (!confirm("Delete this listing?")) return
+    if (!confirm(t("listings.deleteConfirm"))) return
     const ok = await deleteListingById(id)
-    if (ok) toast.success("Listing deleted")
-    else toast.error("Could not delete")
+    if (ok) toast.success(t("listings.toastDeleted"))
+    else toast.error(t("listings.toastDeleteFailed"))
   }
 
   const handleShare = async (id: string, name: string) => {
     const url = `${typeof window !== "undefined" ? window.location.origin : ""}${typeof window !== "undefined" ? window.location.pathname : ""}?listing=${id}`
     if (navigator.share) {
       try {
-        await navigator.share({ title: `FoodShare — ${name}`, url })
+        await navigator.share({ title: t("brand.shareTitle", { name }), url })
       } catch {
         /* user cancelled */
       }
     } else {
       await navigator.clipboard.writeText(url)
-      toast.message("Link copied")
+      toast.message(t("listings.toastLinkCopied"))
     }
   }
 
@@ -103,7 +110,7 @@ export function FoodListings() {
     const params = new URLSearchParams(window.location.search)
     const sid = params.get("listing")
     if (!sid) return
-    const t = window.setTimeout(() => {
+    const timer = window.setTimeout(() => {
       const el = document.getElementById(`listing-${sid}`)
       el?.scrollIntoView({ behavior: "smooth", block: "center" })
       el?.classList.add("ring-2", "ring-primary", "ring-offset-2")
@@ -111,12 +118,12 @@ export function FoodListings() {
         el?.classList.remove("ring-2", "ring-primary", "ring-offset-2")
       }, 3000)
     }, 400)
-    return () => window.clearTimeout(t)
+    return () => window.clearTimeout(timer)
   }, [filteredListings])
 
   const openRequest = (p: Listing) => {
     if (!user) {
-      toast.message("Please sign in to request items")
+      toast.message(t("listings.toastSignInRequest"))
       return
     }
     setPendingListing(p)
@@ -125,7 +132,7 @@ export function FoodListings() {
 
   const openReview = (p: Listing) => {
     if (!user) {
-      toast.message("Please sign in to leave a review")
+      toast.message(t("listings.toastSignInReview"))
       return
     }
     setReviewTarget(p)
@@ -134,18 +141,22 @@ export function FoodListings() {
 
   const openChat = (p: Listing) => {
     if (!user) {
-      toast.message("Please sign in to message")
-      return
-    }
-    if (user.id === p.ownerId) {
-      toast.message("You cannot message your own listing")
+      toast.message(t("listings.toastSignInMessage"))
       return
     }
     setChatTarget(p)
     setChatOpen(true)
   }
 
-  const categories = ["All", ...CATEGORY_KEYS]
+  const scopeFilters = user
+    ? [
+        { key: "" as const, label: t("listings.scopeAll") },
+        { key: "mine" as const, label: t("listings.scopeMine") },
+        { key: "reserved_by_me" as const, label: t("listings.scopeReserved") },
+      ]
+    : []
+
+  const categories = [{ value: "", label: t("listings.allCategories") }, ...CATEGORY_KEYS.map((c) => ({ value: c, label: categoryLabel(c) }))]
 
   return (
     <section id="listings" className="py-16 lg:py-24 relative">
@@ -165,9 +176,9 @@ export function FoodListings() {
                 className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-primary/10 border border-primary/20 mb-4"
               >
                 <Leaf className="w-4 h-4 text-primary" />
-                <span className="text-sm font-medium text-primary">Available Items</span>
+                <span className="text-sm font-medium text-primary">{t("listings.badge")}</span>
               </motion.div>
-              <h2 className="text-3xl lg:text-4xl font-bold">Active Listings</h2>
+              <h2 className="text-3xl lg:text-4xl font-bold">{t("listings.title")}</h2>
             </div>
             <motion.span
               initial={{ scale: 0 }}
@@ -175,7 +186,7 @@ export function FoodListings() {
               viewport={{ once: true }}
               className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-secondary/20 border border-secondary/30 text-sm font-semibold text-secondary"
             >
-              {filteredListings.length} listings
+              {t("listings.count", { count: filteredListings.length })}
             </motion.span>
           </div>
 
@@ -185,7 +196,7 @@ export function FoodListings() {
                 <Search className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-muted-foreground" />
                 <input
                   type="text"
-                  placeholder="Search items..."
+                  placeholder={t("listings.search")}
                   value={filters.search}
                   onChange={(e) =>
                     setFilters((f) => ({ ...f, search: e.target.value }))
@@ -206,7 +217,7 @@ export function FoodListings() {
                   }
                   className="appearance-none w-full lg:w-48 px-4 py-3 pr-10 rounded-xl bg-background border border-border focus:border-primary outline-none cursor-pointer"
                 >
-                  <option value="">All countries</option>
+                  <option value="">{t("listings.allCountries")}</option>
                   {Object.keys(COUNTRIES)
                     .sort()
                     .map((c) => (
@@ -224,7 +235,7 @@ export function FoodListings() {
                   onChange={(e) => setFilters((f) => ({ ...f, city: e.target.value }))}
                   className="appearance-none w-full lg:w-48 px-4 py-3 pr-10 rounded-xl bg-background border border-border focus:border-primary outline-none cursor-pointer"
                 >
-                  <option value="">All cities</option>
+                  <option value="">{t("listings.allCities")}</option>
                   {(COUNTRIES[filters.country] || []).map((c) => (
                     <option key={c} value={c}>
                       {c}
@@ -238,48 +249,68 @@ export function FoodListings() {
                 <select
                   value={selectedCategory}
                   onChange={(e) => {
-                    const v = e.target.value
                     setFilters((f) => ({
                       ...f,
-                      category: v === "All" ? "" : v,
+                      category: e.target.value,
                     }))
                   }}
                   className="appearance-none w-full lg:w-48 px-4 py-3 pr-10 rounded-xl bg-background border border-border focus:border-primary outline-none cursor-pointer"
                 >
                   {categories.map((cat) => (
-                    <option key={cat} value={cat}>
-                      {cat === "All" ? "All categories" : cat}
+                    <option key={cat.value || "all"} value={cat.value}>
+                      {cat.label}
                     </option>
                   ))}
                 </select>
                 <ChevronDown className="absolute right-4 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground pointer-events-none" />
               </div>
 
+              {scopeFilters.length > 0 && (
+                <div className="flex gap-2 flex-wrap w-full">
+                  {scopeFilters.map((scope) => (
+                    <motion.button
+                      key={scope.key || "all"}
+                      type="button"
+                      onClick={() =>
+                        setFilters((f) => ({
+                          ...f,
+                          scope: scope.key,
+                        }))
+                      }
+                      whileHover={{ scale: 1.05 }}
+                      whileTap={{ scale: 0.95 }}
+                      className={`px-4 py-2 rounded-xl text-sm font-semibold transition-all ${
+                        filters.scope === scope.key
+                          ? "bg-secondary text-secondary-foreground shadow-md"
+                          : "bg-muted hover:bg-muted/80 text-muted-foreground"
+                      }`}
+                    >
+                      {scope.label}
+                    </motion.button>
+                  ))}
+                </div>
+              )}
+
               <div className="flex gap-2 flex-wrap">
                 {statusFilters.map((status) => (
                   <motion.button
-                    key={status}
+                    key={status.key}
                     type="button"
                     onClick={() =>
                       setFilters((f) => ({
                         ...f,
-                        status:
-                          status === "All"
-                            ? ""
-                            : status === "Available"
-                              ? "available"
-                              : "reserved",
+                        status: status.key === "all" ? "" : status.key,
                       }))
                     }
                     whileHover={{ scale: 1.05 }}
                     whileTap={{ scale: 0.95 }}
                     className={`px-4 py-2 rounded-xl text-sm font-semibold transition-all ${
-                      selectedStatus === status
+                      selectedStatus === status.key
                         ? "bg-primary text-primary-foreground shadow-lg shadow-primary/30"
                         : "bg-muted hover:bg-muted/80 text-muted-foreground"
                     }`}
                   >
-                    {status}
+                    {status.label}
                   </motion.button>
                 ))}
               </div>
@@ -307,7 +338,7 @@ export function FoodListings() {
 
               <Button variant="outline" onClick={resetFilters} className="rounded-xl">
                 <Filter className="w-4 h-4 mr-2" />
-                Reset
+                {t("listings.reset")}
               </Button>
             </div>
           </div>
@@ -351,17 +382,15 @@ export function FoodListings() {
               className="text-center py-16"
             >
               <div className="text-6xl mb-4">🌾</div>
-              <h3 className="text-xl font-bold mb-2">No listings yet</h3>
-              <p className="text-muted-foreground mb-6">
-                Be the first in your area to share surplus food.
-              </p>
+              <h3 className="text-xl font-bold mb-2">{t("listings.emptyTitle")}</h3>
+              <p className="text-muted-foreground mb-6">{t("listings.emptyDesc")}</p>
               <Button
                 onClick={() =>
                   document.getElementById("add")?.scrollIntoView({ behavior: "smooth" })
                 }
                 className="rounded-xl bg-gradient-to-r from-primary to-secondary"
               >
-                Share your first item
+                {t("listings.emptyCta")}
               </Button>
             </motion.div>
           )}
@@ -371,15 +400,18 @@ export function FoodListings() {
       <AlertDialog open={requestOpen} onOpenChange={setRequestOpen}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Request item</AlertDialogTitle>
+            <AlertDialogTitle>{t("listings.requestTitle")}</AlertDialogTitle>
             <AlertDialogDescription>
-              Are you sure you want to request &quot;{pendingListing?.name}&quot;? It will be
-              marked as reserved.
+              {t("listings.requestDesc", { name: pendingListing?.name ?? "" })}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel onClick={() => setPendingListing(null)}>Cancel</AlertDialogCancel>
-            <AlertDialogAction onClick={() => void confirmRequest()}>Confirm</AlertDialogAction>
+            <AlertDialogCancel onClick={() => setPendingListing(null)}>
+              {t("listings.cancel")}
+            </AlertDialogCancel>
+            <AlertDialogAction onClick={() => void confirmRequest()}>
+              {t("listings.confirm")}
+            </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
@@ -400,6 +432,15 @@ export function FoodListings() {
         ownerId={chatTarget?.ownerId ?? null}
         currentUserId={user?.id ?? null}
         senderUsername={profile?.username ?? null}
+        initialCounterpartId={
+          chatTarget && user
+            ? user.id === chatTarget.ownerId
+              ? chatTarget.reservedById
+              : chatTarget.ownerId
+            : null
+        }
+        isOwner={!!chatTarget && !!user && user.id === chatTarget.ownerId}
+        reservedById={chatTarget?.reservedById ?? null}
       />
     </section>
   )

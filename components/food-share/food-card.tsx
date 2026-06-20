@@ -19,9 +19,10 @@ import {
   daysLeft,
   fmtDateShort,
   formatDistanceKm,
-  getCo2ForCategory,
+  getListingCo2Kg,
   haversineKm,
 } from "@/lib/utils/food-share"
+import { useLocale } from "@/contexts/locale-context"
 
 interface FoodCardProps {
   listing: Listing
@@ -29,7 +30,6 @@ interface FoodCardProps {
   userLat: number | null
   userLng: number | null
   currentUserId: string | null
-  locale?: string
   onRequest: () => void
   onReview: () => void
   onChat: () => void
@@ -43,27 +43,28 @@ export function FoodCard({
   userLat,
   userLng,
   currentUserId,
-  locale = "en-GB",
   onRequest,
   onReview,
   onChat,
   onDelete,
   onShare,
 }: FoodCardProps) {
+  const { t, categoryLabel, dateLocale } = useLocale()
   const isReserved = p.status === "reserved"
   const dl = daysLeft(p.expiryDate)
-  const isOwner = currentUserId && currentUserId === p.ownerId
+  const isOwner = !!(currentUserId && currentUserId === p.ownerId)
+  const co2Kg = getListingCo2Kg(p)
 
   let urgencyClass = ""
   let expiryLabel = ""
   if (dl <= 1) {
     urgencyClass = "text-destructive font-semibold"
-    expiryLabel = dl <= 0 ? "Last day!" : "Last day!"
+    expiryLabel = t("card.lastDay")
   } else if (dl <= 3) {
     urgencyClass = "text-amber-600 font-medium"
-    expiryLabel = `${dl} days left`
+    expiryLabel = t("card.daysLeft", { days: dl })
   } else {
-    expiryLabel = `${dl} days left`
+    expiryLabel = t("card.daysLeft", { days: dl })
   }
 
   const dist =
@@ -97,7 +98,7 @@ export function FoodCard({
       <div className="relative h-44 overflow-hidden bg-muted/30">
         {p.photo ? (
           <Image
-            src={p.photo}
+            src={imageUrl}
             alt={p.name}
             fill
             className="object-cover transition-transform duration-500 group-hover:scale-110"
@@ -110,24 +111,24 @@ export function FoodCard({
         <div className="absolute inset-0 bg-gradient-to-t from-background/80 via-transparent to-transparent" />
 
         <div className="absolute top-3 left-3 px-3 py-1 rounded-full bg-primary/90 backdrop-blur-sm text-xs font-semibold text-primary-foreground max-w-[70%] truncate">
-          {p.category}
+          {categoryLabel(p.category)}
         </div>
 
         <div className="absolute top-3 right-3">
           {isReserved ? (
             <span className="px-3 py-1 rounded-full bg-muted/90 backdrop-blur-sm text-xs font-semibold text-muted-foreground">
-              Reserved
+              {t("card.reserved")}
             </span>
           ) : (
             <span className="px-3 py-1 rounded-full bg-secondary/90 backdrop-blur-sm text-xs font-semibold text-secondary-foreground">
-              Available
+              {t("card.available")}
             </span>
           )}
         </div>
 
         {dl <= 1 && (
           <div className="absolute bottom-3 left-3 px-2 py-0.5 rounded bg-destructive/90 text-[10px] font-bold text-white">
-            LAST DAY
+            {t("card.lastDayBadge")}
           </div>
         )}
       </div>
@@ -151,7 +152,7 @@ export function FoodCard({
           <div className="flex items-center gap-2 text-sm text-muted-foreground">
             <Clock className="w-4 h-4 text-accent shrink-0" />
             <span className={urgencyClass}>
-              {fmtDateShort(p.expiryDate, locale)} — {expiryLabel}
+              {fmtDateShort(p.expiryDate, dateLocale)} — {expiryLabel}
             </span>
           </div>
 
@@ -168,15 +169,15 @@ export function FoodCard({
             <Leaf className="w-4 h-4 text-secondary" />
             <span className="text-xs font-semibold text-secondary">
               {isReserved
-                ? `${getCo2ForCategory(p.category)} kg CO₂ saved`
-                : "—"}
+                ? t("card.co2Saved", { kg: co2Kg })
+                : t("card.co2Estimate", { kg: co2Kg })}
             </span>
           </div>
         </div>
 
         {isReserved ? (
           <Button disabled className="w-full rounded-xl bg-muted text-muted-foreground cursor-not-allowed mb-2">
-            Reserved
+            {t("card.reserved")}
           </Button>
         ) : (
           <motion.div whileHover={{ scale: 1.02 }} whileTap={{ scale: 0.98 }} className="mb-2">
@@ -185,7 +186,7 @@ export function FoodCard({
               onClick={onRequest}
             >
               <MessageCircle className="w-4 h-4 mr-2" />
-              Request Item
+              {t("card.request")}
             </Button>
           </motion.div>
         )}
@@ -193,15 +194,15 @@ export function FoodCard({
         <div className="grid grid-cols-2 gap-2">
           <Button variant="outline" size="sm" className="rounded-xl" onClick={onShare}>
             <Share2 className="w-3.5 h-3.5 mr-1" />
-            Share
+            {t("card.share")}
           </Button>
           <Button variant="outline" size="sm" className="rounded-xl" onClick={onReview}>
             <Star className="w-3.5 h-3.5 mr-1" />
-            Review
+            {t("card.review")}
           </Button>
           <Button variant="outline" size="sm" className="rounded-xl" onClick={onChat}>
             <MessageCircle className="w-3.5 h-3.5 mr-1" />
-            Message
+            {isOwner ? t("card.messageInbox") : t("card.message")}
           </Button>
           {isOwner && (
             <Button
@@ -211,7 +212,7 @@ export function FoodCard({
               onClick={onDelete}
             >
               <Trash2 className="w-3.5 h-3.5 mr-1" />
-              Delete
+              {t("card.delete")}
             </Button>
           )}
         </div>

@@ -19,6 +19,7 @@ export interface Listing {
   status: ListingStatus
   createdAt: string
   reservedAt: string | null
+  reservedById: string | null
   carbonValue: number
   ownerId: string
   ownerUsername: string | null
@@ -34,12 +35,15 @@ export interface Profile {
   created_at?: string
 }
 
+export type ListingScope = "" | "mine" | "reserved_by_me"
+
 export interface ListingFilters {
   search: string
   country: string
   city: string
   category: string
   status: "" | ListingStatus
+  scope: ListingScope
 }
 
 export interface ReviewWithProfile {
@@ -55,6 +59,7 @@ export interface MessageWithProfile {
   created_at: string
   sender_id: string
   receiver_id: string
+  sender_username?: string | null
   profiles: { username: string | null } | null
 }
 

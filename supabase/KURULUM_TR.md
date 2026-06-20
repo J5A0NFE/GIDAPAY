@@ -1,0 +1,149 @@
+# GıdaPay — Supabase kurulum rehberi (Türkçe)
+
+Bu rehber, veritabanını sıfırdan veya mevcut FoodShare/GıdaPay projesinde güncellemek içindir.
+
+## Ön koşullar
+
+1. [supabase.com](https://supabase.com) hesabı ve bir proje
+2. Proje **Settings → API** bölümünden:
+  - `Project URL` → `.env.local` içinde `NEXT_PUBLIC_SUPABASE_URL`
+  - `anon public` key → `NEXT_PUBLIC_SUPABASE_ANON_KEY`
+
+---
+
+## Adım 1: SQL Editor’ı açın
+
+1. Supabase Dashboard → sol menü **SQL Editor**
+2. **New query** tıklayın
+3. Aşağıdaki dosyaların içeriğini **sırayla** yapıştırıp her seferinde **Run** (veya Ctrl+Enter)
+
+---
+
+## Adım 2: Dosya sırası
+
+
+| Sıra | Dosya                                     | Açıklama                                       |
+| ---- | ----------------------------------------- | ---------------------------------------------- |
+| 1    | `schema.sql`                              | `profiles` + `listings` tabloları ve temel RLS |
+| 2    | `migrations/001_reviews_messages_rls.sql` | Yorumlar, özel mesajlar, Realtime              |
+| 3    | `migrations/002_backfill_receiver_id.sql` | **Sadece** eski mesajlarınız varsa             |
+| 4    | `migrations/003_reserved_by_and_dm.sql`   | Rezerve eden kullanıcı (DM için)               |
+| 5    | `storage.sql`                             | İlan fotoğrafları bucket                       |
+
+
+### Tablolar zaten varsa
+
+- `schema.sql` içindeki `create table if not exists` satırları zarar vermez; eksik policy’leri ekler.
+- `001` dosyası policy’leri `drop` + yeniden `create` eder — güvenle tekrar çalıştırılabilir.
+
+---
+
+## Adım 3: Başarı kontrolü
+
+**Table Editor** (sol menü):
+
+
+| Tablo      | Beklenen                                               |
+| ---------- | ------------------------------------------------------ |
+| `profiles` | id, username, score                                    |
+| `listings` | id, owner_id, status, **reserved_by_id** (003 sonrası) |
+| `messages` | sender_id, **receiver_id**, listing_id                 |
+| `reviews`  | listing_id, user_id, rating                            |
+
+
+**Mesaj receiver_id kontrolü** (SQL Editor):
+
+```sql
+SELECT count(*) FROM public.messages WHERE receiver_id IS NULL;
+```
+
+Sonuç **0** olmalı (eski veri yoksa zaten 0).
+
+---
+
+## Adım 4: Realtime (canlı mesaj)
+
+`001` dosyasının son satırı:
+
+```sql
+alter publication supabase_realtime add table public.messages;
+```
+
+- Hata: `already member of publication` → **Sorun değil**, tablo zaten ekli.
+- Alternatif: **Database → Replication** → `supabase_realtime` → `messages` işaretli olsun.
+
+---
+
+## Adım 5: Storage (fotoğraf)
+
+1. `storage.sql` çalıştırın
+2. **Storage** menüsünde `listing-photos` bucket görünmeli (public)
+
+Test: Uygulamada ilan eklerken fotoğraf yükleyin; hata yoksa policy doğru.
+
+---
+
+## Adım 6: Authentication
+
+**Authentication → Providers**
+
+- **Email**: Enabled
+- **Google** (isteğe bağlı): Enabled, Client ID/Secret Google Cloud’dan
+
+**Authentication → URL Configuration**
+
+
+| Alan          | Değer (örnek)                                                |
+| ------------- | ------------------------------------------------------------ |
+| Site URL      | `http://localhost:3000` veya Netlify URL                     |
+| Redirect URLs | `http://localhost:3000/`**, `https://SITENIZ.netlify.app/`** |
+
+
+---
+
+## Adım 7: Ortam değişkenleri
+
+Proje kökünde `.env.local`:
+
+```env
+NEXT_PUBLIC_SUPABASE_URL=https://XXXX.supabase.co
+NEXT_PUBLIC_SUPABASE_ANON_KEY=eyJhbGc...
+NEXT_PUBLIC_ADMIN_EMAILS=admin@example.com
+```
+
+Netlify: **Site settings → Environment variables** — aynı değişkenler → **Redeploy**.
+
+---
+
+## Sık hatalar
+
+
+| Hata                 | Anlam                                         | Çözüm                                                                      |
+| -------------------- | --------------------------------------------- | -------------------------------------------------------------------------- |
+| `42501` / RLS        | İzin yok                                      | İlgili policy’nin `001` ile oluştuğunu kontrol edin; giriş yapmış mısınız? |
+| `23503` FK           | Profil yok                                    | Önce kayıt/giriş; `profiles` satırı oluşmalı                               |
+| Mesaj görünmüyor     | Eski herkese açık policy veya Realtime kapalı | `001` tekrar; Replication’da `messages`                                    |
+| `receiver_id` null   | Eski mesaj                                    | `002_backfill_receiver_id.sql` çalıştırın                                  |
+| Fotoğraf yüklenmiyor | Storage policy                                | `storage.sql` + bucket public                                              |
+
+
+---
+
+## Uygulama sonrası test listesi
+
+1. İki farklı hesapla kayıt olun
+2. Hesap A ilan eklesin
+3. Hesap B ilanı rezerve etsin → `listings.reserved_by_id` = B’nin id’si
+4. B, satıcıya mesaj atsın; A (satıcı) **Mesajlar** ile cevap versin
+5. Üçüncü hesap C aynı ilanın mesajlarını **görememeli**
+
+---
+
+## Dosya özeti
+
+- `schema.sql` — Temel tablolar
+- `001_...` — reviews + messages + özel DM RLS
+- `002_...` — Eski mesajlara receiver_id doldurma
+- `003_...` — reserved_by_id (satıcı–alıcı eşleşmesi)
+- `storage.sql` — Fotoğraf bucket
+

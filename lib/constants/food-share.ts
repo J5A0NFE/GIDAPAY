@@ -9,17 +9,15 @@ export const CATEGORY_KEYS: FoodCategory[] = [
   "Other",
 ]
 
-/** kg CO₂ approximate savings per category (same as HTML). */
-export const CO2_BY_CATEGORY: Record<string, number> = {
-  "Fruits & Vegetables": 2.5,
-  "Bread & Bakery": 1.2,
-  "Dairy Products": 3.1,
-  "Canned & Dry": 0.8,
-  Other: 0.5,
-}
+/** @deprecated Use lib/emissions/food-co2.ts — kept for backward compat */
+export { FOOD_CO2_KG_PER_KG as CO2_BY_CATEGORY } from "@/lib/emissions/food-co2"
 
-export const PENDING_USERNAME_KEY = "fs_pending_username"
-export const LOCALE_KEY = "fs_lang"
+export const PENDING_USERNAME_KEY = "gidapay_pending_username"
+export const LEGACY_PENDING_USERNAME_KEY = "fs_pending_username"
+export const LOCALE_KEY = "gidapay_lang"
+export const LEGACY_LOCALE_KEY = "fs_lang"
+export const ACCENT_COLOR_KEY = "gidapay_accent"
+export const ONBOARDING_DONE_KEY = "gidapay_onboarding_done"
 
 /** Country → suggested cities (for selects + datalist). */
 export const COUNTRIES: Record<string, string[]> = {

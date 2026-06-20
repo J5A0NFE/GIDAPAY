@@ -4,27 +4,29 @@ import { motion } from "framer-motion"
 import { Recycle, Globe, Package, ArrowRight, Sparkles } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { useFoodShare } from "@/contexts/food-share-context"
+import { useLocale } from "@/contexts/locale-context"
 
 export function Hero() {
   const { stats } = useFoodShare()
+  const { t } = useLocale()
 
   const statCards = [
     {
       icon: Recycle,
       value: String(stats.itemsSaved),
-      label: "Items saved",
+      label: t("hero.statItems"),
       color: "from-secondary to-primary",
     },
     {
       icon: Globe,
       value: `${stats.co2Kg} kg`,
-      label: "CO₂ saved",
+      label: t("hero.statCo2"),
       color: "from-accent to-secondary",
     },
     {
       icon: Package,
       value: String(stats.activeCount),
-      label: "Active listings",
+      label: t("hero.statActive"),
       color: "from-primary to-accent",
     },
   ]
@@ -78,7 +80,7 @@ export function Hero() {
                 transition={{ duration: 2, repeat: Infinity }}
               />
               <span className="text-sm font-medium text-primary tracking-wide uppercase">
-                Community-Driven Food Sharing
+                {t("hero.badge")}
               </span>
             </motion.div>
 
@@ -88,10 +90,10 @@ export function Hero() {
               animate={{ opacity: 1, y: 0 }}
               transition={{ delay: 0.3, duration: 0.8 }}
             >
-              <span className="text-balance">Share surplus food,</span>
+              <span className="text-balance">{t("hero.title1")}</span>
               <br />
               <span className="bg-gradient-to-r from-primary via-secondary to-accent bg-clip-text text-transparent">
-                end waste together.
+                {t("hero.title2")}
               </span>
             </motion.h1>
 
@@ -101,8 +103,7 @@ export function Hero() {
               animate={{ opacity: 1, y: 0 }}
               transition={{ delay: 0.4 }}
             >
-              Connect surplus food with neighbors who need it. Every item shared makes a difference
-              in reducing waste and building community bonds.
+              {t("hero.subtitle")}
             </motion.p>
 
             <motion.div
@@ -120,7 +121,7 @@ export function Hero() {
                   }
                 >
                   <Sparkles className="w-5 h-5 mr-2 group-hover:rotate-12 transition-transform" />
-                  Start Sharing
+                  {t("hero.ctaStart")}
                   <ArrowRight className="w-5 h-5 ml-2 group-hover:translate-x-1 transition-transform" />
                 </Button>
               </motion.div>
@@ -133,7 +134,7 @@ export function Hero() {
                     document.getElementById("listings")?.scrollIntoView({ behavior: "smooth" })
                   }
                 >
-                  Browse Listings
+                  {t("hero.ctaBrowse")}
                 </Button>
               </motion.div>
             </motion.div>

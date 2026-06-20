@@ -2,10 +2,12 @@
 
 import { motion } from "framer-motion"
 import { useFoodShare } from "@/contexts/food-share-context"
+import { useLocale } from "@/contexts/locale-context"
 import { useMemo } from "react"
 
 export function CityLeaderboard() {
   const { listings } = useFoodShare()
+  const { t } = useLocale()
 
   const rows = useMemo(() => {
     const ci: Record<
@@ -35,9 +37,10 @@ export function CityLeaderboard() {
           className="mb-6"
         >
           <p className="text-xs font-semibold uppercase tracking-wider text-primary mb-1">
-            🏆 Leaderboard
+            🏆 {t("cityLeaderboard.badge")}
           </p>
-          <h2 className="text-2xl font-bold">Top cities</h2>
+          <h2 className="text-2xl font-bold">{t("cityLeaderboard.title")}</h2>
+          <p className="text-sm text-muted-foreground mt-1">{t("cityLeaderboard.subtitle")}</p>
         </motion.div>
         <div className="space-y-2">
           {rows.map((c) => (
@@ -63,12 +66,14 @@ export function CityLeaderboard() {
                 />
               </div>
               <span className="text-xs text-muted-foreground whitespace-nowrap">
-                {c.total} listings
+                {t("cityLeaderboard.listings", { count: c.total })}
               </span>
             </div>
           ))}
           {rows.length === 0 && (
-            <p className="text-sm text-muted-foreground text-center py-8">No data yet.</p>
+            <p className="text-sm text-muted-foreground text-center py-8">
+              {t("map.noData")}
+            </p>
           )}
         </div>
       </div>

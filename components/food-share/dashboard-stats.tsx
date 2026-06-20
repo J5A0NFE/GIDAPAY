@@ -4,6 +4,7 @@ import { motion } from "framer-motion"
 import { TrendingUp, MapPin, Leaf, Share2, Star } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { useFoodShare } from "@/contexts/food-share-context"
+import { useLocale } from "@/contexts/locale-context"
 
 const container = {
   hidden: { opacity: 0 },
@@ -20,28 +21,36 @@ const item = {
 
 export function DashboardStats() {
   const { dashboard } = useFoodShare()
+  const { t, categoryLabel } = useLocale()
+
+  const topCatKey = dashboard.topCategory?.key
+  const topCatLabel = topCatKey ? categoryLabel(topCatKey) : "—"
 
   const dashboardStats = [
-    { icon: TrendingUp, value: String(dashboard.total), label: "Total items" },
+    { icon: TrendingUp, value: String(dashboard.total), label: t("stats.total") },
     {
       icon: Leaf,
       value: `${dashboard.rescuePct}%`,
-      label: "Rescue rate",
-      sub: `${dashboard.reservedCount} reserved`,
+      label: t("stats.rescueRate"),
+      sub: t("stats.reserved", { count: dashboard.reservedCount }),
     },
-    { icon: Leaf, value: dashboard.co2, label: "kg CO₂ saved" },
-    { icon: MapPin, value: String(dashboard.active), label: "Active listings" },
+    { icon: Leaf, value: dashboard.co2, label: t("stats.co2") },
+    { icon: MapPin, value: String(dashboard.active), label: t("stats.active") },
     {
       icon: Share2,
-      value: dashboard.topCategory?.key ?? "—",
-      label: "Top category",
-      sub: dashboard.topCategory ? `${dashboard.topCategory.count} items` : "",
+      value: topCatLabel,
+      label: t("stats.topCategory"),
+      sub: dashboard.topCategory
+        ? t("stats.itemsCount", { count: dashboard.topCategory.count })
+        : "",
     },
     {
       icon: MapPin,
       value: dashboard.topCity?.name ?? "—",
-      label: "Most active city",
-      sub: dashboard.topCity ? `${dashboard.topCity.count} items` : "",
+      label: t("stats.topCity"),
+      sub: dashboard.topCity
+        ? t("stats.itemsCount", { count: dashboard.topCity.count })
+        : "",
     },
   ]
 
@@ -64,14 +73,10 @@ export function DashboardStats() {
             className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-primary/10 border border-primary/20 mb-4"
           >
             <Share2 className="w-4 h-4 text-primary" />
-            <span className="text-sm font-medium text-primary">Platform Analytics</span>
+            <span className="text-sm font-medium text-primary">{t("stats.badge")}</span>
           </motion.div>
-          <h2 className="text-3xl lg:text-4xl font-bold mb-4 text-balance">
-            Live community impact
-          </h2>
-          <p className="text-muted-foreground max-w-2xl mx-auto">
-            Statistics from current listings (not expired). Updated when you refresh or add items.
-          </p>
+          <h2 className="text-3xl lg:text-4xl font-bold mb-4 text-balance">{t("stats.title")}</h2>
+          <p className="text-muted-foreground max-w-2xl mx-auto">{t("stats.subtitle")}</p>
         </motion.div>
 
         <motion.div
@@ -88,9 +93,7 @@ export function DashboardStats() {
               whileHover={{ y: -5, scale: 1.02 }}
               className="group relative glass rounded-2xl p-5 text-center cursor-pointer overflow-hidden"
             >
-              <motion.div
-                className="absolute inset-0 bg-gradient-to-br from-primary/5 to-secondary/5 opacity-0 group-hover:opacity-100 transition-opacity duration-300"
-              />
+              <motion.div className="absolute inset-0 bg-gradient-to-br from-primary/5 to-secondary/5 opacity-0 group-hover:opacity-100 transition-opacity duration-300" />
 
               <motion.div
                 className="w-12 h-12 rounded-xl bg-gradient-to-br from-primary/10 to-secondary/10 flex items-center justify-center mx-auto mb-3 group-hover:scale-110 transition-transform duration-300"
@@ -139,10 +142,8 @@ export function DashboardStats() {
                   <Star className="w-8 h-8 text-white" />
                 </motion.div>
                 <div>
-                  <h3 className="text-xl lg:text-2xl font-bold">Every share counts</h3>
-                  <p className="text-muted-foreground">
-                    Rescue rate and CO₂ reflect listings marked as reserved.
-                  </p>
+                  <h3 className="text-xl lg:text-2xl font-bold">{t("stats.ctaTitle")}</h3>
+                  <p className="text-muted-foreground">{t("stats.ctaDesc")}</p>
                 </div>
               </div>
 
@@ -153,7 +154,7 @@ export function DashboardStats() {
                     document.getElementById("listings")?.scrollIntoView({ behavior: "smooth" })
                   }
                 >
-                  Explore listings
+                  {t("stats.ctaButton")}
                 </Button>
               </motion.div>
             </div>

@@ -20,9 +20,9 @@ import { incrementUserScore } from "@/lib/api/profiles"
 import { removeListingPhotoByPublicUrl, uploadListingPhoto } from "@/lib/api/storage"
 import { supabase } from "@/lib/supabase"
 import type { Listing, ListingFilters } from "@/lib/types/food-share"
+import { calculateFoodCo2Kg } from "@/lib/emissions/food-co2"
 import {
   co2TotalForListings,
-  getCo2ForCategory,
   haversineKm,
   newListingId,
   todayStr,
@@ -52,6 +52,7 @@ interface FoodShareContextValue {
     lat: number | null
     lng: number | null
     photoDataUrl: string | null
+    weightKg: number
   }) => Promise<void>
   reserveListingById: (id: string) => Promise<void>
   deleteListingById: (id: string) => Promise<boolean>
@@ -77,6 +78,7 @@ const defaultFilters: ListingFilters = {
   city: "",
   category: "",
   status: "",
+  scope: "",
 }
 
 const FoodShareContext = createContext<FoodShareContextValue | null>(null)
@@ -126,6 +128,13 @@ export function FoodShareProvider({ children }: { children: ReactNode }) {
       if (filters.city && p.city !== filters.city) return false
       if (filters.category && p.category !== filters.category) return false
       if (filters.status && p.status !== filters.status) return false
+      if (filters.scope === "mine" && user?.id && p.ownerId !== user.id) return false
+      if (
+        filters.scope === "reserved_by_me" &&
+        user?.id &&
+        p.reservedById !== user.id
+      )
+        return false
       if (q && !p.name.toLowerCase().includes(q)) return false
       return true
     })
@@ -143,7 +152,7 @@ export function FoodShareProvider({ children }: { children: ReactNode }) {
       })
     }
     return rows
-  }, [listings, filters, userLat, userLng])
+  }, [listings, filters, userLat, userLng, user?.id])
 
   const stats = useMemo(() => {
     const t = todayStr()
@@ -193,6 +202,7 @@ export function FoodShareProvider({ children }: { children: ReactNode }) {
       lat: number | null
       lng: number | null
       photoDataUrl: string | null
+      weightKg: number
     }) => {
       const { data: sess } = await supabase.auth.getSession()
       if (!sess.session?.user) {
@@ -211,7 +221,7 @@ export function FoodShareProvider({ children }: { children: ReactNode }) {
         country: input.country,
         city: input.city,
         expiryDate: input.expiryDate,
-        carbonValue: getCo2ForCategory(input.category),
+        carbonValue: calculateFoodCo2Kg(input.category, input.weightKg),
         ownerId: uid,
         ownerUsername: profile?.username ?? sess.session.user.email?.split("@")[0] ?? null,
         lat: input.lat,
@@ -229,9 +239,10 @@ export function FoodShareProvider({ children }: { children: ReactNode }) {
 
   const reserveListingById = useCallback(
     async (id: string) => {
-      const { error: uErr } = await reserveListing(id)
+      if (!user?.id) throw new Error("SIGN_IN_REQUIRED")
+      const { error: uErr } = await reserveListing(id, user.id)
       if (uErr) throw uErr
-      if (user?.id) await incrementUserScore(user.id)
+      await incrementUserScore(user.id)
       await refreshProfile()
       await refreshListings()
     },

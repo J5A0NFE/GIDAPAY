@@ -1,6 +1,6 @@
 "use client"
 
-import { useCallback, useEffect, useState } from "react"
+import { useCallback, useEffect, useMemo, useState } from "react"
 import { motion, AnimatePresence } from "framer-motion"
 import {
   Leaf,
@@ -20,41 +20,27 @@ import Image from "next/image"
 import { useFoodShare } from "@/contexts/food-share-context"
 import { useAuthContext } from "@/contexts/auth-context"
 import { CATEGORY_KEYS, COUNTRIES } from "@/lib/constants/food-share"
+import { useLocale } from "@/contexts/locale-context"
+import { calculateFoodCo2Kg } from "@/lib/emissions/food-co2"
+import { toast } from "sonner"
 
-const perks = [
-  {
-    icon: Leaf,
-    title: "Prevent Waste",
-    description: "Turn surplus food into someone's meal",
-    color: "from-primary to-secondary",
-  },
-  {
-    icon: Building2,
-    title: "Build Community",
-    description: "Strengthen neighborhood connections",
-    color: "from-secondary to-accent",
-  },
-  {
-    icon: Sparkles,
-    title: "Track Impact",
-    description: "See your CO2 savings grow",
-    color: "from-accent to-primary",
-  },
-]
-
-function buildDateOptions(): { value: string; label: string }[] {
+function buildDateOptions(
+  locale: string,
+  tomorrow: string,
+  daysSuffix: (n: number) => string
+): { value: string; label: string }[] {
   const out: { value: string; label: string }[] = []
   const today = new Date()
   for (let i = 1; i <= 14; i++) {
     const d = new Date(today)
     d.setDate(today.getDate() + i)
     const val = d.toISOString().slice(0, 10)
-    const lbl = d.toLocaleDateString(undefined, {
+    const lbl = d.toLocaleDateString(locale, {
       day: "numeric",
       month: "short",
       year: "numeric",
     })
-    const sfx = i === 1 ? "(tomorrow)" : ` (${i} days)`
+    const sfx = i === 1 ? tomorrow : daysSuffix(i)
     out.push({ value: val, label: `${lbl} ${sfx}` })
   }
   return out
@@ -63,6 +49,7 @@ function buildDateOptions(): { value: string; label: string }[] {
 export function ShareForm() {
   const { addListing, pickedLocation, setPickedLocation } = useFoodShare()
   const { user } = useAuthContext()
+  const { t, categoryLabel, dateLocale } = useLocale()
 
   const [name, setName] = useState("")
   const [category, setCategory] = useState("")
@@ -78,9 +65,42 @@ export function ShareForm() {
   const [isSubmitted, setIsSubmitted] = useState(false)
   const [isLoading, setIsLoading] = useState(false)
 
+  const [weightKg, setWeightKg] = useState("1")
   const [errors, setErrors] = useState<Record<string, string>>({})
 
-  const dateOptions = buildDateOptions()
+  const perks = useMemo(
+    () => [
+      {
+        icon: Leaf,
+        title: t("shareForm.perk1Title"),
+        description: t("shareForm.perk1Desc"),
+        color: "from-primary to-secondary",
+      },
+      {
+        icon: Building2,
+        title: t("shareForm.perk2Title"),
+        description: t("shareForm.perk2Desc"),
+        color: "from-secondary to-accent",
+      },
+      {
+        icon: Sparkles,
+        title: t("shareForm.perk3Title"),
+        description: t("shareForm.perk3Desc"),
+        color: "from-accent to-primary",
+      },
+    ],
+    [t]
+  )
+
+  const dateOptions = useMemo(
+    () =>
+      buildDateOptions(
+        dateLocale,
+        t("shareForm.tomorrow"),
+        (n) => t("shareForm.daysSuffix", { days: n })
+      ),
+    [dateLocale, t]
+  )
 
   useEffect(() => {
     if (!pickedLocation) return
@@ -120,7 +140,7 @@ export function ShareForm() {
   }, [latIn, lngIn, setPickedLocation])
 
   const detectIP = async () => {
-    setIpStatus("Detecting location via IP…")
+    setIpStatus(t("shareForm.detecting"))
     const controller = new AbortController()
     const timer = window.setTimeout(() => controller.abort(), 7000)
     try {
@@ -142,39 +162,45 @@ export function ShareForm() {
       if (!Number.isNaN(lat) && !Number.isNaN(lng)) {
         setPickedLocation({ lat, lng })
       }
-      setIpStatus(`Detected: ${[cityName, countryName].filter(Boolean).join(", ")}`)
+      setIpStatus(
+        t("shareForm.detected", {
+          location: [cityName, countryName].filter(Boolean).join(", "),
+        })
+      )
     } catch {
       window.clearTimeout(timer)
-      setIpStatus("Could not detect. Please enter manually.")
+      setIpStatus(t("shareForm.detectFailed"))
     }
   }
 
   const detectGPS = () => {
     if (!navigator.geolocation) {
-      setIpStatus("Geolocation not available.")
+      setIpStatus(t("shareForm.geoUnavailable"))
       return
     }
-    setIpStatus("Getting GPS…")
+    setIpStatus(t("shareForm.gpsLoading"))
     navigator.geolocation.getCurrentPosition(
       (pos) => {
         setPickedLocation({
           lat: pos.coords.latitude,
           lng: pos.coords.longitude,
         })
-        setIpStatus("GPS coordinates filled.")
+        setIpStatus(t("shareForm.gpsDone"))
       },
-      () => setIpStatus("GPS denied. Enter coordinates manually."),
+      () => setIpStatus(t("shareForm.gpsDenied")),
       { timeout: 8000 }
     )
   }
 
   const validate = () => {
     const e: Record<string, string> = {}
-    if (!name.trim()) e.name = "Item name is required."
-    if (!category) e.category = "Select a category."
-    if (!country) e.country = "Select a country."
-    if (!city.trim()) e.city = "City is required."
-    if (!expiry) e.expiry = "Select a date."
+    if (!name.trim()) e.name = t("shareForm.errName")
+    if (!category) e.category = t("shareForm.errCategory")
+    if (!country) e.country = t("shareForm.errCountry")
+    if (!city.trim()) e.city = t("shareForm.errCity")
+    if (!expiry) e.expiry = t("shareForm.errExpiry")
+    const w = parseFloat(weightKg)
+    if (Number.isNaN(w) || w < 0.1 || w > 500) e.weight = t("shareForm.errWeight")
     setErrors(e)
     return Object.keys(e).length === 0
   }
@@ -183,13 +209,14 @@ export function ShareForm() {
     ev.preventDefault()
     if (!validate()) return
     if (!user) {
-      alert("Please sign in to add a listing.")
+      toast.message(t("shareForm.signInRequired"))
       return
     }
     setIsLoading(true)
     try {
       const lat = latIn ? parseFloat(latIn) : null
       const lng = lngIn ? parseFloat(lngIn) : null
+      const w = parseFloat(weightKg)
       await addListing({
         name: name.trim(),
         category,
@@ -199,6 +226,7 @@ export function ShareForm() {
         lat: lat != null && !Number.isNaN(lat) ? lat : null,
         lng: lng != null && !Number.isNaN(lng) ? lng : null,
         photoDataUrl: imagePreview,
+        weightKg: w,
       })
       setIsSubmitted(true)
       setName("")
@@ -220,9 +248,9 @@ export function ShareForm() {
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err)
       if (msg === "SIGN_IN_REQUIRED") {
-        alert("Please sign in to add a listing.")
+        toast.message(t("shareForm.signInRequired"))
       } else {
-        alert("Error: " + msg)
+        toast.error(msg)
       }
     } finally {
       setIsLoading(false)
@@ -233,7 +261,7 @@ export function ShareForm() {
     const file = e.target.files?.[0]
     if (!file) return
     if (file.size > 512 * 1024) {
-      alert("Photo must be under 500KB.")
+      toast.message(t("shareForm.photoTooLarge"))
       e.target.value = ""
       return
     }
@@ -264,16 +292,13 @@ export function ShareForm() {
               className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-primary/10 border border-primary/20 mb-4"
             >
               <Package className="w-4 h-4 text-primary" />
-              <span className="text-sm font-medium text-primary">Add New Item</span>
+              <span className="text-sm font-medium text-primary">{t("shareForm.badge")}</span>
             </motion.div>
 
             <h2 className="text-3xl lg:text-4xl font-bold mb-4 text-balance">
-              Share with Your Neighbors
+              {t("shareForm.title")}
             </h2>
-            <p className="text-muted-foreground leading-relaxed mb-8">
-              Have surplus food? Share it with someone who needs it. Pick a location on the map above,
-              or use GPS / IP detection.
-            </p>
+            <p className="text-muted-foreground leading-relaxed mb-8">{t("shareForm.subtitle")}</p>
 
             <div className="space-y-4">
               {perks.map((perk, index) => (
@@ -315,7 +340,7 @@ export function ShareForm() {
                 <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-primary to-secondary flex items-center justify-center">
                   <Leaf className="w-5 h-5 text-white" />
                 </div>
-                <h3 className="text-xl font-bold">Share a New Item</h3>
+                <h3 className="text-xl font-bold">{t("shareForm.formTitle")}</h3>
               </div>
 
               <AnimatePresence mode="wait">
@@ -330,10 +355,8 @@ export function ShareForm() {
                     <div className="w-20 h-20 rounded-full bg-gradient-to-br from-secondary to-primary flex items-center justify-center mx-auto mb-6">
                       <CheckCircle className="w-10 h-10 text-white" />
                     </div>
-                    <h4 className="text-2xl font-bold mb-2">Thank You!</h4>
-                    <p className="text-muted-foreground">
-                      Your item has been shared with the community.
-                    </p>
+                    <h4 className="text-2xl font-bold mb-2">{t("shareForm.thankYou")}</h4>
+                    <p className="text-muted-foreground">{t("shareForm.thankYouDesc")}</p>
                   </motion.div>
                 ) : (
                   <motion.form
@@ -347,7 +370,7 @@ export function ShareForm() {
                     <div className="grid sm:grid-cols-2 gap-4">
                       <div className="space-y-2">
                         <label className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
-                          Item Name *
+                          {t("shareForm.itemName")}
                         </label>
                         <input
                           type="text"
@@ -357,7 +380,7 @@ export function ShareForm() {
                           className={`w-full px-4 py-3 rounded-xl bg-background border ${
                             errors.name ? "border-destructive" : "border-border"
                           } focus:border-primary focus:ring-2 focus:ring-primary/20 outline-none transition-all`}
-                          placeholder="e.g. Fresh tomatoes"
+                          placeholder={t("shareForm.itemPlaceholder")}
                         />
                         {errors.name && (
                           <p className="text-xs text-destructive">{errors.name}</p>
@@ -365,7 +388,7 @@ export function ShareForm() {
                       </div>
                       <div className="space-y-2">
                         <label className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
-                          Category *
+                          {t("shareForm.category")}
                         </label>
                         <select
                           value={category}
@@ -374,10 +397,10 @@ export function ShareForm() {
                             errors.category ? "border-destructive" : "border-border"
                           } focus:border-primary focus:ring-2 focus:ring-primary/20 outline-none transition-all cursor-pointer`}
                         >
-                          <option value="">Select category</option>
+                          <option value="">{t("shareForm.selectCategory")}</option>
                           {CATEGORY_KEYS.map((c) => (
                             <option key={c} value={c}>
-                              {c}
+                              {categoryLabel(c)}
                             </option>
                           ))}
                         </select>
@@ -390,7 +413,7 @@ export function ShareForm() {
                     <div className="grid sm:grid-cols-2 gap-4">
                       <div className="space-y-2">
                         <label className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
-                          Country *
+                          {t("shareForm.country")}
                         </label>
                         <select
                           value={country}
@@ -402,7 +425,7 @@ export function ShareForm() {
                             errors.country ? "border-destructive" : "border-border"
                           } focus:border-primary focus:ring-2 focus:ring-primary/20 outline-none transition-all cursor-pointer`}
                         >
-                          <option value="">Select country</option>
+                          <option value="">{t("shareForm.selectCountry")}</option>
                           {countryKeys.map((c) => (
                             <option key={c} value={c}>
                               {c}
@@ -416,7 +439,7 @@ export function ShareForm() {
                       <div className="space-y-2">
                         <label className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-2">
                           <MapPin className="w-3 h-3" />
-                          City *
+                          {t("shareForm.city")}
                         </label>
                         <input
                           type="text"
@@ -427,7 +450,7 @@ export function ShareForm() {
                           className={`w-full px-4 py-3 rounded-xl bg-background border ${
                             errors.city ? "border-destructive" : "border-border"
                           } focus:border-primary focus:ring-2 focus:ring-primary/20 outline-none transition-all`}
-                          placeholder="e.g. Istanbul"
+                          placeholder={t("shareForm.cityPlaceholder")}
                         />
                         <datalist id="city-suggestions">
                           {(COUNTRIES[country] || []).map((c) => (
@@ -447,7 +470,7 @@ export function ShareForm() {
                       onClick={detectIP}
                     >
                       <Navigation className="w-4 h-4 mr-2" />
-                      Auto-detect location (IP)
+                      {t("shareForm.autoDetect")}
                     </Button>
                     {ipStatus && (
                       <p className="text-xs text-muted-foreground">{ipStatus}</p>
@@ -456,7 +479,7 @@ export function ShareForm() {
                     <div className="grid sm:grid-cols-2 gap-4">
                       <div className="space-y-2">
                         <label className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
-                          Latitude
+                          {t("shareForm.latitude")}
                         </label>
                         <input
                           type="number"
@@ -469,7 +492,7 @@ export function ShareForm() {
                       </div>
                       <div className="space-y-2">
                         <label className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
-                          Longitude
+                          {t("shareForm.longitude")}
                         </label>
                         <input
                           type="number"
@@ -482,7 +505,7 @@ export function ShareForm() {
                       </div>
                     </div>
                     <p className="text-xs text-muted-foreground border border-dashed border-primary/30 rounded-lg px-3 py-2">
-                      🗺️ Click the neighborhood map to drop a pin; coordinates sync here.
+                      🗺️ {t("shareForm.mapHint")}
                     </p>
                     {addrHint && <p className="text-xs text-primary italic">{addrHint}</p>}
                     <Button
@@ -491,7 +514,7 @@ export function ShareForm() {
                       className="w-full"
                       onClick={detectGPS}
                     >
-                      Use GPS (more precise)
+                      {t("shareForm.useGps")}
                     </Button>
                     {pickedLocation && (
                       <Button
@@ -505,15 +528,42 @@ export function ShareForm() {
                           setAddrHint("")
                         }}
                       >
-                        Clear map location
+                        {t("shareForm.clearMap")}
                       </Button>
                     )}
 
-                    <div className="space-y-2">
-                      <label className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-2">
-                        <Calendar className="w-3 h-3" />
-                        Best before *
-                      </label>
+                    <div className="grid sm:grid-cols-2 gap-4">
+                      <div className="space-y-2">
+                        <label className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                          {t("shareForm.weight")}
+                        </label>
+                        <input
+                          type="number"
+                          min={0.1}
+                          max={500}
+                          step={0.1}
+                          value={weightKg}
+                          onChange={(e) => setWeightKg(e.target.value)}
+                          className={`w-full px-4 py-3 rounded-xl bg-background border ${
+                            errors.weight ? "border-destructive" : "border-border"
+                          } focus:border-primary outline-none`}
+                        />
+                        {category && weightKg && (
+                          <p className="text-xs text-primary">
+                            {t("shareForm.co2Preview", {
+                              kg: calculateFoodCo2Kg(category, parseFloat(weightKg) || 1),
+                            })}
+                          </p>
+                        )}
+                        {errors.weight && (
+                          <p className="text-xs text-destructive">{errors.weight}</p>
+                        )}
+                      </div>
+                      <div className="space-y-2">
+                        <label className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-2">
+                          <Calendar className="w-3 h-3" />
+                          {t("shareForm.bestBefore")}
+                        </label>
                       <select
                         value={expiry}
                         onChange={(e) => setExpiry(e.target.value)}
@@ -528,15 +578,16 @@ export function ShareForm() {
                           </option>
                         ))}
                       </select>
-                      {errors.expiry && (
-                        <p className="text-xs text-destructive">{errors.expiry}</p>
-                      )}
+                        {errors.expiry && (
+                          <p className="text-xs text-destructive">{errors.expiry}</p>
+                        )}
+                      </div>
                     </div>
 
                     <div className="space-y-2">
                       <label className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-2">
                         <Camera className="w-3 h-3" />
-                        Photo (optional, max 500KB)
+                        {t("shareForm.photo")}
                       </label>
                       {imagePreview ? (
                         <div className="relative rounded-xl overflow-hidden">
@@ -559,7 +610,7 @@ export function ShareForm() {
                         <label className="flex flex-col items-center justify-center w-full h-32 rounded-xl border-2 border-dashed border-border hover:border-primary/50 bg-muted/30 cursor-pointer transition-colors group">
                           <Upload className="w-8 h-8 text-muted-foreground group-hover:text-primary transition-colors mb-2" />
                           <span className="text-sm text-muted-foreground group-hover:text-primary transition-colors">
-                            Click to upload image
+                            {t("shareForm.upload")}
                           </span>
                           <input
                             type="file"
@@ -582,7 +633,7 @@ export function ShareForm() {
                         ) : (
                           <>
                             <Leaf className="w-5 h-5 mr-2 group-hover:rotate-12 transition-transform" />
-                            Share with Your Community
+                            {t("shareForm.submit")}
                           </>
                         )}
                       </Button>

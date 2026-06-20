@@ -2,21 +2,27 @@
 
 import { useState, useEffect } from "react"
 import { motion, AnimatePresence } from "framer-motion"
-import { Leaf, Menu, X, Moon, Sun, MapPin, BarChart3, Plus, User } from "lucide-react"
+import { Leaf, Menu, X, Moon, Sun, MapPin, BarChart3, Plus, User, HelpCircle, Settings } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { useAuthContext } from "@/contexts/auth-context"
+import { useLocale } from "@/contexts/locale-context"
 import { useTheme } from "next-themes"
+import { BrandLogo } from "./brand-logo"
+import { LocaleToggle } from "./locale-toggle"
 
 interface HeaderProps {
   onOpenAuth: () => void
+  onOpenHelp: () => void
+  onOpenSettings: () => void
 }
 
-export function Header({ onOpenAuth }: HeaderProps) {
+export function Header({ onOpenAuth, onOpenHelp, onOpenSettings }: HeaderProps) {
   const [isScrolled, setIsScrolled] = useState(false)
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false)
   const { resolvedTheme, setTheme } = useTheme()
   const [mounted, setMounted] = useState(false)
   const { profile, user } = useAuthContext()
+  const { t } = useLocale()
 
   useEffect(() => {
     setMounted(true)
@@ -31,10 +37,11 @@ export function Header({ onOpenAuth }: HeaderProps) {
   const isDark = mounted && resolvedTheme === "dark"
 
   const navItems = [
-    { href: "#listings", label: "Listings", icon: Leaf },
-    { href: "#map", label: "Map", icon: MapPin },
-    { href: "#stats", label: "Stats", icon: BarChart3 },
-    { href: "#add", label: "Add", icon: Plus },
+    { href: "#how-it-works", label: t("nav.howItWorks"), icon: HelpCircle },
+    { href: "#listings", label: t("nav.listings"), icon: Leaf },
+    { href: "#map", label: t("nav.map"), icon: MapPin },
+    { href: "#stats", label: t("nav.stats"), icon: BarChart3 },
+    { href: "#add", label: t("nav.add"), icon: Plus },
   ]
 
   return (
@@ -63,23 +70,21 @@ export function Header({ onOpenAuth }: HeaderProps) {
             >
               <Leaf className="w-5 h-5 text-primary-foreground" />
             </motion.div>
-            <span className="text-xl font-bold">
-              Food<span className="text-primary">Share</span>
-            </span>
+            <BrandLogo />
           </motion.a>
 
-          <nav className="hidden lg:flex items-center gap-1">
+          <nav className="hidden xl:flex items-center gap-1">
             {navItems.map((item, index) => (
               <motion.a
                 key={item.href}
                 href={item.href}
-                className="relative px-4 py-2 text-sm font-medium text-muted-foreground hover:text-foreground transition-colors group"
+                className="relative px-3 py-2 text-sm font-medium text-muted-foreground hover:text-foreground transition-colors group"
                 initial={{ opacity: 0, y: -20 }}
                 animate={{ opacity: 1, y: 0 }}
-                transition={{ delay: index * 0.1 }}
+                transition={{ delay: index * 0.05 }}
                 whileHover={{ y: -2 }}
               >
-                <span className="flex items-center gap-2">
+                <span className="flex items-center gap-1.5">
                   <item.icon className="w-4 h-4" />
                   {item.label}
                 </span>
@@ -87,7 +92,29 @@ export function Header({ onOpenAuth }: HeaderProps) {
             ))}
           </nav>
 
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2 sm:gap-3">
+            <LocaleToggle />
+
+            <motion.button
+              type="button"
+              onClick={onOpenHelp}
+              className="hidden sm:flex items-center gap-1.5 px-3 py-2 rounded-xl text-sm font-medium text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
+              whileTap={{ scale: 0.98 }}
+            >
+              <HelpCircle className="w-4 h-4" />
+              {t("nav.help")}
+            </motion.button>
+
+            <motion.button
+              type="button"
+              onClick={onOpenSettings}
+              className="hidden sm:flex items-center gap-1.5 px-3 py-2 rounded-xl text-sm font-medium text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
+              whileTap={{ scale: 0.98 }}
+            >
+              <Settings className="w-4 h-4" />
+              Ayarlar
+            </motion.button>
+
             <motion.button
               type="button"
               onClick={() => setTheme(isDark ? "light" : "dark")}
@@ -111,7 +138,7 @@ export function Header({ onOpenAuth }: HeaderProps) {
             >
               <User className="w-4 h-4 text-muted-foreground" />
               <span className="text-sm font-medium">
-                {profile?.username ?? (user ? "Account" : "Sign In")}
+                {profile?.username ?? (user ? t("nav.account") : t("nav.signIn"))}
               </span>
             </motion.button>
 
@@ -122,14 +149,14 @@ export function Header({ onOpenAuth }: HeaderProps) {
               >
                 <a href="#add">
                   <Plus className="w-4 h-4 mr-2" />
-                  Share Food
+                  {t("nav.shareFood")}
                 </a>
               </Button>
             </motion.div>
 
             <motion.button
               type="button"
-              className="lg:hidden p-2.5 rounded-xl bg-muted hover:bg-muted/80 transition-colors"
+              className="xl:hidden p-2.5 rounded-xl bg-muted hover:bg-muted/80 transition-colors"
               onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)}
               whileTap={{ scale: 0.95 }}
             >
@@ -146,7 +173,7 @@ export function Header({ onOpenAuth }: HeaderProps) {
             animate={{ opacity: 1, height: "auto" }}
             exit={{ opacity: 0, height: 0 }}
             transition={{ duration: 0.3 }}
-            className="lg:hidden bg-background/95 backdrop-blur-xl border-b border-border"
+            className="xl:hidden bg-background/95 backdrop-blur-xl border-b border-border"
           >
             <nav className="max-w-7xl mx-auto px-4 py-4 flex flex-col gap-2">
               {navItems.map((item, index) => (
@@ -156,7 +183,7 @@ export function Header({ onOpenAuth }: HeaderProps) {
                   className="flex items-center gap-3 px-4 py-3 rounded-xl hover:bg-muted transition-colors"
                   initial={{ opacity: 0, x: -20 }}
                   animate={{ opacity: 1, x: 0 }}
-                  transition={{ delay: index * 0.1 }}
+                  transition={{ delay: index * 0.05 }}
                   onClick={() => setIsMobileMenuOpen(false)}
                 >
                   <item.icon className="w-5 h-5 text-primary" />
@@ -169,7 +196,7 @@ export function Header({ onOpenAuth }: HeaderProps) {
               >
                 <a href="#add" onClick={() => setIsMobileMenuOpen(false)}>
                   <Plus className="w-4 h-4 mr-2" />
-                  Share Food
+                  {t("nav.shareFood")}
                 </a>
               </Button>
             </nav>

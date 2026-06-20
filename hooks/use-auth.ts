@@ -3,7 +3,10 @@
 import { useCallback, useEffect, useState } from "react"
 import type { User } from "@supabase/supabase-js"
 import { supabase } from "@/lib/supabase"
-import { PENDING_USERNAME_KEY } from "@/lib/constants/food-share"
+import {
+  LEGACY_PENDING_USERNAME_KEY,
+  PENDING_USERNAME_KEY,
+} from "@/lib/constants/food-share"
 import { fetchProfile, upsertProfile } from "@/lib/api/profiles"
 import type { Profile } from "@/lib/types/food-share"
 
@@ -17,7 +20,8 @@ export function useAuth() {
     if (!p) {
       const pending =
         typeof window !== "undefined"
-          ? localStorage.getItem(PENDING_USERNAME_KEY)
+          ? localStorage.getItem(PENDING_USERNAME_KEY) ??
+            localStorage.getItem(LEGACY_PENDING_USERNAME_KEY)
           : null
       const username =
         pending ||

@@ -17,6 +17,8 @@ import {
 } from "@/lib/api/listings"
 import { fetchAdminUsersPreview } from "@/lib/api/profiles"
 import { useFoodShare } from "@/contexts/food-share-context"
+import { useLocale } from "@/contexts/locale-context"
+import { toast } from "sonner"
 
 type Tab = "login" | "register" | "profile" | "admin"
 
@@ -29,6 +31,7 @@ export function AuthDialog({ open, onOpenChange }: AuthDialogProps) {
   const { user, profile, signInWithPassword, signUp, signOut, signInWithGoogle } =
     useAuthContext()
   const { refreshListings } = useFoodShare()
+  const { t } = useLocale()
 
   const [tab, setTab] = useState<Tab>("login")
   const [email, setEmail] = useState("")
@@ -67,7 +70,7 @@ export function AuthDialog({ open, onOpenChange }: AuthDialogProps) {
   const login = async () => {
     setErr("")
     if (!email.trim() || !password) {
-      setErr("Email and password are required.")
+      setErr(t("auth.errRequired"))
       return
     }
     setBusy(true)
@@ -76,7 +79,7 @@ export function AuthDialog({ open, onOpenChange }: AuthDialogProps) {
     if (error) {
       setErr(
         error.message.includes("Invalid login")
-          ? "Invalid email or password."
+          ? t("auth.errInvalid")
           : error.message
       )
       return
@@ -89,11 +92,19 @@ export function AuthDialog({ open, onOpenChange }: AuthDialogProps) {
   const register = async () => {
     setRegErr("")
     if (!regUser.trim() || !regEmail.trim() || !regPass) {
-      setRegErr("All fields are required.")
+      setRegErr(t("auth.regErrRequired"))
+      return
+    }
+    if (regUser.trim().length < 3) {
+      setRegErr("Kullanıcı adı en az 3 karakter olmalı")
+      return
+    }
+    if (!/^[a-zA-Z0-9_]+$/.test(regUser.trim())) {
+      setRegErr("Kullanıcı adı sadece harf, rakam ve alt çizgi içerebilir")
       return
     }
     if (regPass.length < 6) {
-      setRegErr("Password must be at least 6 characters.")
+      setRegErr(t("auth.regErrPassword"))
       return
     }
     setBusy(true)
@@ -103,7 +114,10 @@ export function AuthDialog({ open, onOpenChange }: AuthDialogProps) {
       setRegErr(error.message)
       return
     }
-    setRegErr("Success! You can sign in now.")
+    setRegUser("")
+    setRegEmail("")
+    setRegPass("")
+    setRegErr(t("auth.regSuccess"))
     setTab("login")
   }
 
@@ -123,10 +137,10 @@ export function AuthDialog({ open, onOpenChange }: AuthDialogProps) {
   }
 
   const adminDelete = async (id: string) => {
-    if (!confirm("Delete this listing?")) return
+    if (!confirm(t("auth.deleteConfirm"))) return
     const { error } = await deleteListingAdmin(id)
     if (error) {
-      alert(error.message)
+      toast.error(error.message)
       return
     }
     await refreshListings()
@@ -138,7 +152,7 @@ export function AuthDialog({ open, onOpenChange }: AuthDialogProps) {
       <DialogContent className="sm:max-w-md max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
-            <span>👤</span> Account
+            <span>👤</span> {t("auth.title")}
           </DialogTitle>
         </DialogHeader>
 
@@ -151,7 +165,7 @@ export function AuthDialog({ open, onOpenChange }: AuthDialogProps) {
                 className="flex-1"
                 onClick={() => setTab("login")}
               >
-                Sign in
+                {t("auth.signIn")}
               </Button>
               <Button
                 type="button"
@@ -159,7 +173,7 @@ export function AuthDialog({ open, onOpenChange }: AuthDialogProps) {
                 className="flex-1"
                 onClick={() => setTab("register")}
               >
-                Register
+                {t("auth.register")}
               </Button>
             </div>
 
@@ -171,24 +185,24 @@ export function AuthDialog({ open, onOpenChange }: AuthDialogProps) {
                   className="w-full"
                   onClick={() => signInWithGoogle()}
                 >
-                  Continue with Google
+                  {t("auth.google")}
                 </Button>
-                <p className="text-xs text-center text-muted-foreground">or</p>
+                <p className="text-xs text-center text-muted-foreground">{t("auth.or")}</p>
                 <Input
                   type="email"
-                  placeholder="Email"
+                  placeholder={t("auth.email")}
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                 />
                 <Input
                   type="password"
-                  placeholder="Password"
+                  placeholder={t("auth.password")}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                 />
                 {err && <p className="text-sm text-destructive">{err}</p>}
                 <Button className="w-full" disabled={busy} onClick={login}>
-                  {busy ? "…" : "Sign in"}
+                  {busy ? "…" : t("auth.signIn")}
                 </Button>
               </div>
             )}
@@ -201,37 +215,37 @@ export function AuthDialog({ open, onOpenChange }: AuthDialogProps) {
                   className="w-full"
                   onClick={() => signInWithGoogle()}
                 >
-                  Sign up with Google
+                  {t("auth.googleRegister")}
                 </Button>
-                <p className="text-xs text-center text-muted-foreground">or</p>
+                <p className="text-xs text-center text-muted-foreground">{t("auth.or")}</p>
                 <Input
-                  placeholder="Username"
+                  placeholder={t("auth.username")}
                   value={regUser}
                   onChange={(e) => setRegUser(e.target.value)}
                 />
                 <Input
                   type="email"
-                  placeholder="Email"
+                  placeholder={t("auth.email")}
                   value={regEmail}
                   onChange={(e) => setRegEmail(e.target.value)}
                 />
                 <Input
                   type="password"
-                  placeholder="Password (min 6)"
+                  placeholder={t("auth.passwordMin")}
                   value={regPass}
                   onChange={(e) => setRegPass(e.target.value)}
                 />
                 {regErr && (
                   <p
                     className={`text-sm ${
-                      regErr.startsWith("Success") ? "text-primary" : "text-destructive"
+                      regErr === t("auth.regSuccess") ? "text-primary" : "text-destructive"
                     }`}
                   >
                     {regErr}
                   </p>
                 )}
                 <Button className="w-full" disabled={busy} onClick={register}>
-                  {busy ? "…" : "Create account"}
+                  {busy ? "…" : t("auth.createAccount")}
                 </Button>
               </div>
             )}
@@ -241,11 +255,13 @@ export function AuthDialog({ open, onOpenChange }: AuthDialogProps) {
             {tab !== "admin" && (
               <div className="space-y-4">
                 <div>
-                  <p className="text-sm text-muted-foreground">Signed in as</p>
+                  <p className="text-sm text-muted-foreground">{t("auth.signedInAs")}</p>
                   <p className="font-semibold">{profile?.username ?? user.email}</p>
                   <p className="mt-2 text-3xl font-bold text-primary">
                     {profile?.score ?? 0}{" "}
-                    <span className="text-sm font-normal text-muted-foreground">points</span>
+                    <span className="text-sm font-normal text-muted-foreground">
+                      {t("auth.points")}
+                    </span>
                   </p>
                 </div>
                 {isAdmin && (
@@ -257,15 +273,15 @@ export function AuthDialog({ open, onOpenChange }: AuthDialogProps) {
                       void loadAdmin()
                     }}
                   >
-                    Admin panel
+                    {t("auth.adminPanel")}
                   </Button>
                 )}
                 <div className="flex gap-2">
                   <Button variant="outline" className="flex-1" onClick={() => onOpenChange(false)}>
-                    Close
+                    {t("auth.close")}
                   </Button>
                   <Button variant="destructive" className="flex-1" onClick={logout}>
-                    Sign out
+                    {t("auth.signOut")}
                   </Button>
                 </div>
               </div>
@@ -277,7 +293,7 @@ export function AuthDialog({ open, onOpenChange }: AuthDialogProps) {
                   ← Back
                 </Button>
                 <p className="text-xs font-semibold uppercase text-muted-foreground">
-                  Recent listings
+                  {t("auth.recentListings")}
                 </p>
                 <ul className="space-y-2 text-sm">
                   {adminListings.map((l) => (
@@ -292,13 +308,13 @@ export function AuthDialog({ open, onOpenChange }: AuthDialogProps) {
                         className="shrink-0"
                         onClick={() => adminDelete(l.id)}
                       >
-                        Delete
+                        {t("auth.delete")}
                       </Button>
                     </li>
                   ))}
                 </ul>
                 <p className="text-xs font-semibold uppercase text-muted-foreground pt-2">
-                  Users by score
+                  {t("auth.usersByScore")}
                 </p>
                 <ul className="text-sm space-y-1">
                   {adminUsers.map((u) => (
