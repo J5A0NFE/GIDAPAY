@@ -1,33 +1,10 @@
 # GıdaPay (GidaPay) - Netlify Deployment Rehberi
 
-## Adim 1: Projeyi Indir
+> Ön koşul: Supabase'de `supabase/` klasöründeki SQL dosyaları (004 dahil) çalıştırılmış olmalı. Bkz. [README.md](README.md).
 
-v0'dan projeyi indir:
+## Adim 1-2: Kod GitHub'da
 
-1. Sag ustteki uc nokta menusune tikla
-2. "Download ZIP" secenegini sec
-3. ZIP dosyasini bir klasore cikar
-
-## Adim 2: GitHub'a Yukle
-
-```bash
-# Klasore git
-cd gidapay
-
-# Git baslat
-git init
-
-# Dosyalari ekle
-git add .
-
-# Ilk commit
-git commit -m "Initial commit - GidaPay"
-
-# GitHub'da yeni repo olustur ve bagla
-git remote add origin https://github.com/KULLANICI_ADIN/gidapay.git
-git branch -M main
-git push -u origin main
-```
+Proje GitHub reposundadır (`J5A0NFE/G-daPay`). Netlify bu repoya bağlanır; her `main` push'unda otomatik yayınlanır.
 
 ## Adim 3: Netlify Ayarlari
 
@@ -51,7 +28,7 @@ Netlify'da su ayarlari yap:
 
 ### 3.3 netlify.toml Dosyasi
 
-Proje klasorune `netlify.toml` dosyasi ekle (asagida otomatik olusturdum)
+`netlify.toml` repoda hazır; build komutu, publish klasörü, Node 20 ve `@netlify/plugin-nextjs` burada tanımlı. Ek ayar gerekmez.
 
 ## Adim 4: Environment Variables (Cevre Degiskenleri)
 
@@ -64,8 +41,10 @@ Netlify Dashboard'da:
 ```
 NEXT_PUBLIC_SUPABASE_URL=https://xxxxx.supabase.co
 NEXT_PUBLIC_SUPABASE_ANON_KEY=eyJhbGciOiJIUzI1NiIsInR5cCI6...
-SUPABASE_SERVICE_ROLE_KEY=eyJhbGciOiJIUzI1NiIsInR5cCI6...
+NEXT_PUBLIC_ADMIN_EMAILS=admin@example.com   # isteğe bağlı
 ```
+
+`SUPABASE_SERVICE_ROLE_KEY` bu projede **kullanılmaz**; Netlify'a eklemenize gerek yoktur.
 
 ### Supabase Anahtarlarini Nereden Alirsin?
 
@@ -75,7 +54,7 @@ SUPABASE_SERVICE_ROLE_KEY=eyJhbGciOiJIUzI1NiIsInR5cCI6...
 4. Orada bulacaksin:
   - **Project URL** = `NEXT_PUBLIC_SUPABASE_URL`
   - **anon public** = `NEXT_PUBLIC_SUPABASE_ANON_KEY`
-  - **service_role** = `SUPABASE_SERVICE_ROLE_KEY` (gizli tut!)
+  - **service_role**: KULLANMAYIN (RLS'i atlar; frontend'e asla eklenmemeli)
 
 ## Adim 5: Deploy Et
 
@@ -113,39 +92,20 @@ npm run dev
 npm run build
 npm run start
 
-# Lint kontrol
+# Lint, tip ve test kontrolleri
 npm run lint
+npm run typecheck
+npm test
 ```
 
 ## Dosya Yapisi
 
-```
-foodshare/
-├── app/
-│   ├── globals.css
-│   ├── layout.tsx
-│   └── page.tsx
-├── components/
-│   └── food-share/
-│       ├── header.tsx
-│       ├── hero.tsx
-│       ├── dashboard-stats.tsx
-│       ├── food-listings.tsx
-│       ├── food-card.tsx
-│       ├── map-section.tsx
-│       ├── share-form.tsx
-│       └── footer.tsx
-├── lib/
-│   └── supabase.ts
-├── .env.local (lokal icin - git'e ekleme!)
-├── .env.example
-├── netlify.toml
-└── package.json
-```
+Güncel klasör yapısı için [README.md → Geliştirme notları](README.md#geliştirme-notları).
 
 ## Onemli Notlar
 
 - `.env.local` dosyasini ASLA GitHub'a yukleme!
-- `SUPABASE_SERVICE_ROLE_KEY` cok gizli, sadece server-side'da kullan
+- `service_role` anahtarını hiçbir zaman frontend'e veya `NEXT_PUBLIC_` değişkenine koyma
+- Supabase **Authentication → URL Configuration** kısmına Netlify adresini (Site URL + Redirect URL) ekle
 - Her deploy'da environment variables otomatik yuklenir
 

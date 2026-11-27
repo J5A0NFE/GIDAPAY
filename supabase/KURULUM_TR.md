@@ -29,6 +29,7 @@ Bu rehber, veritabanını sıfırdan veya mevcut FoodShare/GıdaPay projesinde g
 | 3    | `migrations/002_backfill_receiver_id.sql` | **Sadece** eski mesajlarınız varsa             |
 | 4    | `migrations/003_reserved_by_and_dm.sql`   | Rezerve eden kullanıcı (DM için)               |
 | 5    | `storage.sql`                             | İlan fotoğrafları bucket                       |
+| 6    | `migrations/004_core_flow.sql`            | **Zorunlu:** rezervasyon sistemi, teslimat onayı, güvenlik düzeltmeleri |
 
 
 ### Tablolar zaten varsa
@@ -46,7 +47,9 @@ Bu rehber, veritabanını sıfırdan veya mevcut FoodShare/GıdaPay projesinde g
 | Tablo      | Beklenen                                               |
 | ---------- | ------------------------------------------------------ |
 | `profiles` | id, username, score                                    |
-| `listings` | id, owner_id, status, **reserved_by_id** (003 sonrası) |
+| `listings` | id, owner_id, status, **reserved_by_id** (003 sonrası), **description, quantity, unit, storage_conditions** (004 sonrası) |
+| `reservations` | listing_id, requester_id, owner_id, status (004 sonrası) |
+| `app_admins` | user_id (004 sonrası, boş olabilir) |
 | `messages` | sender_id, **receiver_id**, listing_id                 |
 | `reviews`  | listing_id, user_id, rating                            |
 
@@ -63,13 +66,8 @@ Sonuç **0** olmalı (eski veri yoksa zaten 0).
 
 ## Adım 4: Realtime (canlı mesaj)
 
-`001` dosyasının son satırı:
+`001` dosyası `messages` tablosunu Realtime yayınına ekler (zaten ekliyse atlar).
 
-```sql
-alter publication supabase_realtime add table public.messages;
-```
-
-- Hata: `already member of publication` → **Sorun değil**, tablo zaten ekli.
 - Alternatif: **Database → Replication** → `supabase_realtime` → `messages` işaretli olsun.
 
 ---
@@ -111,6 +109,13 @@ NEXT_PUBLIC_SUPABASE_ANON_KEY=eyJhbGc...
 NEXT_PUBLIC_ADMIN_EMAILS=admin@example.com
 ```
 
+Yönetici silme yetkisi veritabanından gelir. Yönetici eklemek için:
+
+```sql
+insert into public.app_admins(user_id)
+select id from auth.users where email = 'admin@example.com';
+```
+
 Netlify: **Site settings → Environment variables** — aynı değişkenler → **Redeploy**.
 
 ---
@@ -124,18 +129,22 @@ Netlify: **Site settings → Environment variables** — aynı değişkenler →
 | `23503` FK           | Profil yok                                    | Önce kayıt/giriş; `profiles` satırı oluşmalı                               |
 | Mesaj görünmüyor     | Eski herkese açık policy veya Realtime kapalı | `001` tekrar; Replication’da `messages`                                    |
 | `receiver_id` null   | Eski mesaj                                    | `002_backfill_receiver_id.sql` çalıştırın                                  |
-| Fotoğraf yüklenmiyor | Storage policy                                | `storage.sql` + bucket public                                              |
+| Fotoğraf yüklenmiyor | Storage policy                                | `storage.sql` + `004` (dosyalar `<kullanıcı-id>/` klasörüne yüklenir, en fazla 1 MB) |
+| `GP_...` hatası      | Veritabanı kuralı                             | Beklenen davranış (ör. `GP_NOT_AVAILABLE`: ilan başkası tarafından alındı) |
+| `function reserve_listing does not exist` | 004 çalıştırılmadı           | `migrations/004_core_flow.sql` çalıştırın                                  |
 
 
 ---
 
 ## Uygulama sonrası test listesi
 
-1. İki farklı hesapla kayıt olun
+1. İki farklı hesapla kayıt olun (`profiles` tablosunda iki satır oluşmalı)
 2. Hesap A ilan eklesin
-3. Hesap B ilanı rezerve etsin → `listings.reserved_by_id` = B’nin id’si
-4. B, satıcıya mesaj atsın; A (satıcı) **Mesajlar** ile cevap versin
-5. Üçüncü hesap C aynı ilanın mesajlarını **görememeli**
+3. Hesap B ilanı rezerve etsin → ilan "Rezerve edildi", `reservations`'da `pending` kayıt
+4. A **Rezervasyonlarım**'da talebi **Onaylasın** → `confirmed`
+5. B, satıcıya mesaj atsın; A cevap versin
+6. A **Teslim ettim**, B **Teslim aldım** desin → `completed`, ilan "Teslim edildi", puanlar A:+10 B:+5
+7. Üçüncü hesap C aynı ilanın mesajlarını ve rezervasyonunu **görememeli**
 
 ---
 
@@ -146,4 +155,6 @@ Netlify: **Site settings → Environment variables** — aynı değişkenler →
 - `002_...` — Eski mesajlara receiver_id doldurma
 - `003_...` — reserved_by_id (satıcı–alıcı eşleşmesi)
 - `storage.sql` — Fotoğraf bucket
+- `004_...` — İlan alanları, rezervasyonlar, RPC'ler, durum kuralları, güvenlik
+- `tests/` — Veritabanı testleri (`npm test`)
 

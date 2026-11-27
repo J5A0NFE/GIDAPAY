@@ -23,6 +23,13 @@ import { CATEGORY_KEYS, COUNTRIES } from "@/lib/constants/food-share"
 import { useLocale } from "@/contexts/locale-context"
 import { calculateFoodCo2Kg } from "@/lib/emissions/food-co2"
 import { toast } from "sonner"
+import { useErrorMessage } from "@/hooks/use-error-message"
+import {
+  ListingDetailFields,
+  emptyDetailValues,
+  parseQuantity,
+  type ListingDetailValues,
+} from "./listing-detail-fields"
 
 function buildDateOptions(
   locale: string,
@@ -66,6 +73,9 @@ export function ShareForm() {
   const [isLoading, setIsLoading] = useState(false)
 
   const [weightKg, setWeightKg] = useState("1")
+  // Açıklama, miktar, birim ve saklama koşulu (ortak bileşen yönetir).
+  const [details, setDetails] = useState<ListingDetailValues>(emptyDetailValues)
+  const toMessage = useErrorMessage()
   const [errors, setErrors] = useState<Record<string, string>>({})
 
   const perks = useMemo(
@@ -201,6 +211,7 @@ export function ShareForm() {
     if (!expiry) e.expiry = t("shareForm.errExpiry")
     const w = parseFloat(weightKg)
     if (Number.isNaN(w) || w < 0.1 || w > 500) e.weight = t("shareForm.errWeight")
+    if (!parseQuantity(details.quantity).ok) e.quantity = t("shareExtra.errQuantity")
     setErrors(e)
     return Object.keys(e).length === 0
   }
@@ -217,8 +228,12 @@ export function ShareForm() {
       const lat = latIn ? parseFloat(latIn) : null
       const lng = lngIn ? parseFloat(lngIn) : null
       const w = parseFloat(weightKg)
-      await addListing({
+      const { photoFailed } = await addListing({
         name: name.trim(),
+        description: details.description.trim() || null,
+        quantity: parseQuantity(details.quantity).value,
+        unit: details.unit || null,
+        storageConditions: details.storage || null,
         category,
         country,
         city: city.trim(),
@@ -228,7 +243,9 @@ export function ShareForm() {
         photoDataUrl: imagePreview,
         weightKg: w,
       })
+      if (photoFailed) toast.warning(t("shareExtra.photoUploadFailed"))
       setIsSubmitted(true)
+      setDetails(emptyDetailValues)
       setName("")
       setCategory("")
       setCountry("")
@@ -250,7 +267,7 @@ export function ShareForm() {
       if (msg === "SIGN_IN_REQUIRED") {
         toast.message(t("shareForm.signInRequired"))
       } else {
-        toast.error(msg)
+        toast.error(toMessage(err))
       }
     } finally {
       setIsLoading(false)
@@ -410,6 +427,12 @@ export function ShareForm() {
                       </div>
                     </div>
 
+                    <ListingDetailFields
+                      value={details}
+                      onChange={setDetails}
+                      quantityError={errors.quantity}
+                    />
+
                     <div className="grid sm:grid-cols-2 gap-4">
                       <div className="space-y-2">
                         <label className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
@@ -506,6 +529,8 @@ export function ShareForm() {
                     </div>
                     <p className="text-xs text-muted-foreground border border-dashed border-primary/30 rounded-lg px-3 py-2">
                       🗺️ {t("shareForm.mapHint")}
+                      <br />
+                      🔒 {t("shareExtra.locationPrivacy")}
                     </p>
                     {addrHint && <p className="text-xs text-primary italic">{addrHint}</p>}
                     <Button

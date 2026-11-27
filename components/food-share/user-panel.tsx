@@ -4,19 +4,10 @@ import { motion } from "framer-motion"
 import { Button } from "@/components/ui/button"
 import { useAuthContext } from "@/contexts/auth-context"
 import { useLocale } from "@/contexts/locale-context"
-import { useFoodShare } from "@/contexts/food-share-context"
+import Link from "next/link"
 import { ACCENT_COLOR_KEY } from "@/lib/constants/food-share"
 import { fetchTopUsers } from "@/lib/api/profiles"
 import { useEffect, useMemo, useState } from "react"
-
-const ACCENT_PRESETS = [
-  "#16a34a",
-  "#0d9488",
-  "#2563eb",
-  "#7c3aed",
-  "#db2777",
-  "#ea580c",
-]
 
 function greetingKey(locale: string): string {
   const h = new Date().getHours()
@@ -28,7 +19,6 @@ function greetingKey(locale: string): string {
 export function UserPanel({ onOpenAuth }: { onOpenAuth: () => void }) {
   const { user, profile } = useAuthContext()
   const { t, locale } = useLocale()
-  const { setFilters } = useFoodShare()
   const [top, setTop] = useState<{ username: string; score: number }[]>([])
   const [accent, setAccent] = useState("#16a34a")
 
@@ -40,12 +30,6 @@ export function UserPanel({ onOpenAuth }: { onOpenAuth: () => void }) {
     const stored = localStorage.getItem(ACCENT_COLOR_KEY)
     if (stored) setAccent(stored)
   }, [])
-
-  const applyAccent = (color: string) => {
-    setAccent(color)
-    localStorage.setItem(ACCENT_COLOR_KEY, color)
-    document.documentElement.style.setProperty("--primary", color)
-  }
 
   const greet = useMemo(() => t(greetingKey(locale)), [t, locale])
 
@@ -88,29 +72,14 @@ export function UserPanel({ onOpenAuth }: { onOpenAuth: () => void }) {
           <div className="flex flex-wrap gap-3 items-center">
             {user && profile && (
               <>
-                <Button variant="outline" size="sm" onClick={onOpenAuth}>
-                  {t("userPanel.editProfile")}
+                <Button variant="outline" size="sm" asChild>
+                  <Link href="/profil">{t("userPanel.editProfile")}</Link>
                 </Button>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() =>
-                    setFilters((f) => ({ ...f, scope: f.scope === "mine" ? "" : "mine" }))
-                  }
-                >
-                  {t("userPanel.myListings")}
+                <Button variant="outline" size="sm" asChild>
+                  <Link href="/profil#my-listings">{t("userPanel.myListings")}</Link>
                 </Button>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() =>
-                    setFilters((f) => ({
-                      ...f,
-                      scope: f.scope === "reserved_by_me" ? "" : "reserved_by_me",
-                    }))
-                  }
-                >
-                  {t("userPanel.myReservations")}
+                <Button variant="outline" size="sm" asChild>
+                  <Link href="/rezervasyonlarim">{t("userPanel.myReservations")}</Link>
                 </Button>
               </>
             )}

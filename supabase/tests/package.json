@@ -1,0 +1,13 @@
+{
+  "name": "gidapay-db-tests",
+  "private": true,
+  "type": "module",
+  "description": "Migration + RLS + eşzamanlı rezervasyon testleri (geçici yerel PostgreSQL ile)",
+  "scripts": {
+    "test": "node db-test.mjs ../.."
+  },
+  "dependencies": {
+    "embedded-postgres": "17.12.0-beta.19",
+    "pg": "^8.13.0"
+  }
+}

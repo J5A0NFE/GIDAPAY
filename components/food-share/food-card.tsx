@@ -10,7 +10,12 @@ import {
   MessageCircle,
   Star,
   Trash2,
+  Pencil,
+  Package,
+  Thermometer,
+  Map as MapIcon,
 } from "lucide-react"
+import Link from "next/link"
 import { Button } from "@/components/ui/button"
 import Image from "next/image"
 import type { Listing } from "@/lib/types/food-share"
@@ -19,10 +24,13 @@ import {
   daysLeft,
   fmtDateShort,
   formatDistanceKm,
+  formatQuantity,
   getListingCo2Kg,
   haversineKm,
 } from "@/lib/utils/food-share"
 import { useLocale } from "@/contexts/locale-context"
+import { canReserve, effectiveListingStatus, isListingLocked } from "@/lib/utils/listing-status"
+import { ListingStatusBadge } from "./status-badge"
 
 interface FoodCardProps {
   listing: Listing
@@ -34,6 +42,8 @@ interface FoodCardProps {
   onReview: () => void
   onChat: () => void
   onDelete: () => void
+  onEdit: () => void
+  onShowOnMap: () => void
   onShare: () => void
 }
 
@@ -47,12 +57,19 @@ export function FoodCard({
   onReview,
   onChat,
   onDelete,
+  onEdit,
+  onShowOnMap,
   onShare,
 }: FoodCardProps) {
   const { t, categoryLabel, dateLocale } = useLocale()
-  const isReserved = p.status === "reserved"
+  // Ekranda gösterilen durum (tarihi geçmiş "available" → "expired").
+  const status = effectiveListingStatus(p)
+  const isReserved = status !== "available"
   const dl = daysLeft(p.expiryDate)
   const isOwner = !!(currentUserId && currentUserId === p.ownerId)
+  // Giriş yapmamış kullanıcıya da "Talep et" gösterilir; tıklayınca giriş istenir.
+  const showRequest = status === "available" && !isOwner && (currentUserId == null || canReserve(p, currentUserId))
+  const quantityText = formatQuantity(p.quantity, p.unit ? t(`units.${p.unit}`) : null)
   const co2Kg = getListingCo2Kg(p)
 
   let urgencyClass = ""
@@ -115,15 +132,7 @@ export function FoodCard({
         </div>
 
         <div className="absolute top-3 right-3">
-          {isReserved ? (
-            <span className="px-3 py-1 rounded-full bg-muted/90 backdrop-blur-sm text-xs font-semibold text-muted-foreground">
-              {t("card.reserved")}
-            </span>
-          ) : (
-            <span className="px-3 py-1 rounded-full bg-secondary/90 backdrop-blur-sm text-xs font-semibold text-secondary-foreground">
-              {t("card.available")}
-            </span>
-          )}
+          <ListingStatusBadge status={status} className="backdrop-blur-sm" />
         </div>
 
         {dl <= 1 && (
@@ -135,7 +144,9 @@ export function FoodCard({
 
       <div className="p-5">
         <h3 className="font-bold text-lg mb-3 line-clamp-2 group-hover:text-primary transition-colors">
-          {p.name}
+          <Link href={`/ilan/${encodeURIComponent(p.id)}`} className="hover:underline">
+            {p.name}
+          </Link>
         </h3>
 
         <div className="space-y-2 mb-4">
@@ -156,6 +167,23 @@ export function FoodCard({
             </span>
           </div>
 
+          {(quantityText || p.storageConditions) && (
+            <div className="flex items-center gap-2 text-sm text-muted-foreground flex-wrap">
+              {quantityText && (
+                <span className="inline-flex items-center gap-1">
+                  <Package className="w-4 h-4 text-primary shrink-0" />
+                  {quantityText}
+                </span>
+              )}
+              {p.storageConditions && (
+                <span className="inline-flex items-center gap-1">
+                  <Thermometer className="w-4 h-4 text-accent shrink-0" />
+                  {t(`storage.${p.storageConditions}`)}
+                </span>
+              )}
+            </div>
+          )}
+
           {p.ownerUsername && (
             <div className="flex items-center gap-2 text-sm text-muted-foreground">
               <User className="w-4 h-4 text-secondary shrink-0" />
@@ -175,9 +203,9 @@ export function FoodCard({
           </div>
         </div>
 
-        {isReserved ? (
-          <Button disabled className="w-full rounded-xl bg-muted text-muted-foreground cursor-not-allowed mb-2">
-            {t("card.reserved")}
+        {!showRequest ? (
+          <Button asChild variant="outline" className="w-full rounded-xl mb-2">
+            <Link href={`/ilan/${encodeURIComponent(p.id)}`}>{t("common.details")}</Link>
           </Button>
         ) : (
           <motion.div whileHover={{ scale: 1.02 }} whileTap={{ scale: 0.98 }} className="mb-2">
@@ -204,16 +232,30 @@ export function FoodCard({
             <MessageCircle className="w-3.5 h-3.5 mr-1" />
             {isOwner ? t("card.messageInbox") : t("card.message")}
           </Button>
-          {isOwner && (
-            <Button
-              variant="outline"
-              size="sm"
-              className="rounded-xl border-destructive/40 text-destructive hover:bg-destructive/10"
-              onClick={onDelete}
-            >
-              <Trash2 className="w-3.5 h-3.5 mr-1" />
-              {t("card.delete")}
+          {p.lat != null && p.lng != null && (
+            <Button variant="outline" size="sm" className="rounded-xl" onClick={onShowOnMap}>
+              <MapIcon className="w-3.5 h-3.5 mr-1" />
+              {t("listingsExtra.showOnMap")}
             </Button>
+          )}
+          {/* Düzenle/Sil yalnızca ilan sahibine ve ilan kilitli değilken gösterilir.
+              Veritabanı da aynı kuralı uygular. */}
+          {isOwner && !isListingLocked(p.status) && (
+            <>
+              <Button variant="outline" size="sm" className="rounded-xl" onClick={onEdit}>
+                <Pencil className="w-3.5 h-3.5 mr-1" />
+                {t("common.edit")}
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                className="rounded-xl border-destructive/40 text-destructive hover:bg-destructive/10"
+                onClick={onDelete}
+              >
+                <Trash2 className="w-3.5 h-3.5 mr-1" />
+                {t("card.delete")}
+              </Button>
+            </>
           )}
         </div>
       </div>

@@ -12,19 +12,14 @@ SQL dosyalarını **Supabase Dashboard → SQL Editor** içinde sırayla çalı�
 | 3    | `[migrations/002_backfill_receiver_id.sql](migrations/002_backfill_receiver_id.sql)` | **Yalnızca** eski `messages` satırlarında `receiver_id` NULL ise                                                    |
 | 4    | `[migrations/003_reserved_by_and_dm.sql](migrations/003_reserved_by_and_dm.sql)`     | `reserved_by_id` + rezervasyon RLS (DM)                                                                               |
 | 5    | `[storage.sql](storage.sql)`                                                         | `listing-photos` bucket + policy                                                                                    |
+| 6    | `[migrations/004_core_flow.sql](migrations/004_core_flow.sql)`                       | **Zorunlu.** Yeni ilan alanları, `reservations`, rezervasyon/teslimat RPC'leri, durum kuralları, puan ve storage güvenliği, konum gizliliği |
 
 Türkçe adım adım: [KURULUM_TR.md](KURULUM_TR.md)
 
 
 ## Realtime
 
-`001_...sql` sonundaki satır:
-
-```sql
-alter publication supabase_realtime add table public.messages;
-```
-
-Tablo zaten publication’daysa hata alırsınız — güvenle yok sayabilirsiniz.
+`001_...sql`, `messages` tablosunu Realtime yayınına ekler (zaten ekliyse atlar).
 
 Alternatif: **Database → Replication** üzerinden `messages` tablosunu etkinleştirin.
 
@@ -34,7 +29,19 @@ Alternatif: **Database → Replication** üzerinden `messages` tablosunu etkinle
 
 - `NEXT_PUBLIC_SUPABASE_URL`
 - `NEXT_PUBLIC_SUPABASE_ANON_KEY`
-- `NEXT_PUBLIC_ADMIN_EMAILS` (virgülle ayrılmış, isteğe bağlı)
+- `NEXT_PUBLIC_ADMIN_EMAILS` (virgülle ayrılmış, isteğe bağlı — yalnızca butonu gösterir; gerçek yetki için `app_admins` tablosuna ekleyin)
+
+`service_role` anahtarı kullanılmaz; frontend'e eklemeyin.
+
+## Testler
+
+`tests/` klasörü, geçici bir yerel PostgreSQL 17 açıp tüm dosyaları sırayla uygular ve
+RLS, durum geçişleri, çift rezervasyon (eşzamanlı iki bağlantı), teslimat onayı, storage ve
+yönetici yetkilerini test eder:
+
+```bash
+cd supabase/tests && npm install && npm test
+```
 
 ## Eski FoodShare veritabanı
 

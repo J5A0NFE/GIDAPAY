@@ -1,4 +1,4 @@
-import { calculateFoodCo2Kg, formatCo2Kg } from "@/lib/emissions/food-co2"
+import { calculateFoodCo2Kg, formatCo2Kg, getFoodCo2FactorPerKg } from "@/lib/emissions/food-co2"
 import type { Listing } from "@/lib/types/food-share"
 
 export function todayStr(): string {
@@ -69,4 +69,24 @@ export function newListingId(): string {
 export function formatDistanceKm(km: number): string {
   if (km < 1) return `${(km * 1000).toFixed(0)}m`
   return `${km.toFixed(1)}km`
+}
+
+/**
+ * Düzenleme formu için ağırlık tahmini. Ağırlık ayrıca saklanmadığından
+ * kayıtlı CO₂ değerinden geri hesaplanır (CO₂ = katsayı × kg).
+ */
+export function estimateWeightKg(listing: Pick<Listing, "carbonValue" | "category">): number {
+  const factor = getFoodCo2FactorPerKg(listing.category)
+  if (!listing.carbonValue || factor <= 0) return 1
+  return Math.round((listing.carbonValue / factor) * 10) / 10
+}
+
+/** "2 kg", "3 adet" gibi miktar metni. Birim etiketi çeviriden gelir. */
+export function formatQuantity(
+  quantity: number | null,
+  unitLabel: string | null
+): string | null {
+  if (quantity == null) return null
+  const q = Number.isInteger(quantity) ? String(quantity) : quantity.toFixed(1)
+  return unitLabel ? `${q} ${unitLabel}` : q
 }

@@ -15,7 +15,8 @@ export async function fetchReviewsForListing(
     console.error("fetchReviewsForListing", error)
     return []
   }
-  return (data ?? []) as ReviewWithProfile[]
+  // Supabase tip çıkarımı ilişkiyi dizi olarak görür; gerçekte tek nesne döner.
+  return (data ?? []) as unknown as ReviewWithProfile[]
 }
 
 export async function upsertReview(input: {

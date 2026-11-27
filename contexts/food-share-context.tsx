@@ -1,61 +1,86 @@
 "use client"
 
+/**
+ * GıdaPay'in ortak veri katmanı (React Context).
+ *
+ * Neyi tutar?
+ *  - Keşfet bölümünün filtreleri ve o filtrelerle Supabase'ten çekilen
+ *    ilan sayfaları (liste ve harita AYNI diziyi kullanır, böylece uyumludur).
+ *  - Ana sayfa istatistikleri (tek bir RPC çağrısı).
+ *  - Kullanıcı konumu ve harita/form arasında paylaşılan seçili konum.
+ *  - İlan oluşturma, düzenleme, silme ve rezervasyon işlemleri.
+ *
+ * Neden sunucu tarafı filtreleme?
+ *  Eski sürüm bütün ilanları tarayıcıya indirip orada filtreliyordu. İlan
+ *  sayısı arttıkça bu yavaşlar. Artık her filtre değişikliğinde yalnızca
+ *  ilgili sayfa (12 ilan) istenir; "Daha fazla" ile sonraki sayfa eklenir.
+ */
 import {
   createContext,
   useCallback,
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from "react"
 import {
   deleteListingAsOwner,
-  fetchActiveListings,
+  fetchListingsPage,
+  fetchPublicStats,
   insertListing,
-  reserveListing,
-  type InsertListingInput,
+  setListingStatus,
+  updateListingFields,
+  type ListingFormFields,
+  type PublicStats,
 } from "@/lib/api/listings"
-import { incrementUserScore } from "@/lib/api/profiles"
+import { reserveListing } from "@/lib/api/reservations"
 import { removeListingPhotoByPublicUrl, uploadListingPhoto } from "@/lib/api/storage"
-import { supabase } from "@/lib/supabase"
 import type { Listing, ListingFilters } from "@/lib/types/food-share"
-import { calculateFoodCo2Kg } from "@/lib/emissions/food-co2"
-import {
-  co2TotalForListings,
-  haversineKm,
-  newListingId,
-  todayStr,
-} from "@/lib/utils/food-share"
+import { calculateFoodCo2Kg, formatCo2Kg } from "@/lib/emissions/food-co2"
+import { haversineKm, newListingId } from "@/lib/utils/food-share"
 import { useAuthContext } from "@/contexts/auth-context"
 
+/** İlan oluşturma formundan gelen veri. */
+export interface NewListingInput extends ListingFormFields {
+  country: string
+  city: string
+  lat: number | null
+  lng: number | null
+  photoDataUrl: string | null
+  /** CO₂ tahmini için ağırlık (kg). */
+  weightKg: number
+}
+
 interface FoodShareContextValue {
+  /** Şu ana kadar yüklenen ilan sayfaları (filtrelenmiş, gerekirse mesafeye göre sıralı). */
   listings: Listing[]
   loading: boolean
+  loadingMore: boolean
+  hasMore: boolean
   error: string | null
+  loadMore: () => Promise<void>
   refreshListings: () => Promise<void>
   filters: ListingFilters
   setFilters: (f: ListingFilters | ((prev: ListingFilters) => ListingFilters)) => void
-  filteredListings: Listing[]
+  resetFilters: () => void
   userLat: number | null
   userLng: number | null
   setUserCoords: (lat: number | null, lng: number | null) => void
   /** Map click / drag for "add listing" form (shared with MapSection). */
   pickedLocation: { lat: number; lng: number } | null
   setPickedLocation: (v: { lat: number; lng: number } | null) => void
-  addListing: (input: {
-    name: string
-    category: string
-    country: string
-    city: string
-    expiryDate: string
-    lat: number | null
-    lng: number | null
-    photoDataUrl: string | null
-    weightKg: number
-  }) => Promise<void>
-  reserveListingById: (id: string) => Promise<void>
-  deleteListingById: (id: string) => Promise<boolean>
+  /** Listede "Haritada göster" denilen ilan; harita bu ilana odaklanır. */
+  focusedListingId: string | null
+  focusListing: (id: string | null) => void
+  addListing: (input: NewListingInput) => Promise<{ photoFailed: boolean }>
+  updateListing: (id: string, fields: ListingFormFields & { weightKg: number }) => Promise<void>
+  changeListingStatus: (id: string, status: "available" | "cancelled") => Promise<void>
+  reserveListingById: (id: string, note?: string | null) => Promise<void>
+  deleteListing: (listing: Listing) => Promise<void>
+  /** İstatistikler değiştiğinde artar; profil/rezervasyon sayfaları yeniden yükleme için dinler. */
+  dataVersion: number
   stats: {
     itemsSaved: number
     co2Kg: string
@@ -70,224 +95,292 @@ interface FoodShareContextValue {
     topCategory: { key: string; count: number } | null
     topCity: { name: string; count: number } | null
   }
+  cityStats: PublicStats["cities"]
 }
 
-const defaultFilters: ListingFilters = {
+export const defaultFilters: ListingFilters = {
   search: "",
   country: "",
   city: "",
   category: "",
   status: "",
   scope: "",
+  maxDistanceKm: null,
+  sort: "newest",
+}
+
+const emptyStats: PublicStats = {
+  total: 0,
+  active: 0,
+  rescued: 0,
+  delivered: 0,
+  co2Kg: 0,
+  topCategory: null,
+  cities: [],
 }
 
 const FoodShareContext = createContext<FoodShareContextValue | null>(null)
 
 export function FoodShareProvider({ children }: { children: ReactNode }) {
-  const { user, profile, refreshProfile } = useAuthContext()
-  const [listings, setListings] = useState<Listing[]>([])
+  const { user, refreshProfile } = useAuthContext()
+  const userId = user?.id ?? null
+
+  // Ham sayfa sonuçları; mesafe sıralaması aşağıda useMemo ile uygulanır.
+  const [rawListings, setRawListings] = useState<Listing[]>([])
+  const [page, setPage] = useState(0)
+  const [hasMore, setHasMore] = useState(false)
   const [loading, setLoading] = useState(true)
+  const [loadingMore, setLoadingMore] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [filters, setFilters] = useState<ListingFilters>(defaultFilters)
+  const [publicStats, setPublicStats] = useState<PublicStats>(emptyStats)
+  const [dataVersion, setDataVersion] = useState(0)
   const [userLat, setUserLat] = useState<number | null>(null)
   const [userLng, setUserLng] = useState<number | null>(null)
-  const [pickedLocation, setPickedLocation] = useState<{
-    lat: number
-    lng: number
-  } | null>(null)
+  const [pickedLocation, setPickedLocation] = useState<{ lat: number; lng: number } | null>(null)
+  const [focusedListingId, setFocusedListingId] = useState<string | null>(null)
+
+  // Arama kutusuna her tuş basışında sorgu atmamak için arama metni 300 ms
+  // geciktirilerek (debounce) sorguya yansıtılır.
+  const [debouncedSearch, setDebouncedSearch] = useState("")
+  useEffect(() => {
+    const timer = window.setTimeout(() => setDebouncedSearch(filters.search), 300)
+    return () => window.clearTimeout(timer)
+  }, [filters.search])
+
+  // Sorguda kullanılan filtreler (arama metni gecikmeli hâli).
+  const queryFilters = useMemo(
+    () => ({ ...filters, search: debouncedSearch }),
+    [filters, debouncedSearch]
+  )
+  const userCoords = useMemo(
+    () => (userLat != null && userLng != null ? { lat: userLat, lng: userLng } : null),
+    [userLat, userLng]
+  )
+
+  // Yarış durumu koruması: filtre hızlı değişirse eski sorgunun cevabı yeni
+  // sonucun üzerine yazılmasın diye her sorguya artan bir numara verilir.
+  const requestSeq = useRef(0)
+
+  const loadFirstPage = useCallback(async () => {
+    const seq = ++requestSeq.current
+    setLoading(true)
+    setError(null)
+    try {
+      const res = await fetchListingsPage({ filters: queryFilters, page: 0, userId, userCoords })
+      if (seq !== requestSeq.current) return
+      setRawListings(res.rows)
+      setHasMore(res.hasMore)
+      setPage(0)
+    } catch (e) {
+      if (seq !== requestSeq.current) return
+      console.error("fetchListingsPage", e)
+      setError(e instanceof Error ? e.message : String(e))
+      setRawListings([])
+      setHasMore(false)
+    } finally {
+      if (seq === requestSeq.current) setLoading(false)
+    }
+  }, [queryFilters, userId, userCoords])
+
+  const loadStats = useCallback(async () => {
+    try {
+      setPublicStats(await fetchPublicStats())
+    } catch (e) {
+      // İstatistik hatası sayfanın geri kalanını bozmamalı; konsola yazılır.
+      console.error("fetchPublicStats", e)
+    }
+  }, [])
+
+  useEffect(() => {
+    void loadFirstPage()
+  }, [loadFirstPage])
+
+  useEffect(() => {
+    void loadStats()
+  }, [loadStats])
+
+  const loadMore = useCallback(async () => {
+    if (!hasMore || loadingMore) return
+    const seq = requestSeq.current
+    setLoadingMore(true)
+    try {
+      const next = page + 1
+      const res = await fetchListingsPage({ filters: queryFilters, page: next, userId, userCoords })
+      if (seq !== requestSeq.current) return
+      // Aynı ilan iki sayfada görünürse (araya yeni ilan girdiyse) tekrar ekleme.
+      setRawListings((prev) => {
+        const seen = new Set(prev.map((l) => l.id))
+        return [...prev, ...res.rows.filter((l) => !seen.has(l.id))]
+      })
+      setHasMore(res.hasMore)
+      setPage(next)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e))
+    } finally {
+      setLoadingMore(false)
+    }
+  }, [hasMore, loadingMore, page, queryFilters, userId, userCoords])
+
+  /** Bir değişiklikten sonra listeyi, istatistikleri ve profili tazeler. */
+  const refreshAll = useCallback(async () => {
+    await Promise.all([loadFirstPage(), loadStats(), refreshProfile()])
+    setDataVersion((v) => v + 1)
+  }, [loadFirstPage, loadStats, refreshProfile])
 
   const setUserCoords = useCallback((lat: number | null, lng: number | null) => {
     setUserLat(lat)
     setUserLng(lng)
   }, [])
 
-  const refreshListings = useCallback(async () => {
-    setError(null)
-    const data = await fetchActiveListings()
-    setListings(data)
-  }, [])
+  const resetFilters = useCallback(() => setFilters(defaultFilters), [])
 
-  useEffect(() => {
-    let alive = true
-    ;(async () => {
-      setLoading(true)
-      await refreshListings()
-      if (alive) setLoading(false)
-    })()
-    return () => {
-      alive = false
-    }
-  }, [refreshListings])
-
-  const filteredListings = useMemo(() => {
-    const q = filters.search.trim().toLowerCase()
-    const t = todayStr()
-    let rows = listings.filter((p) => {
-      if (!p.expiryDate || p.expiryDate < t) return false
-      if (filters.country && p.country !== filters.country) return false
-      if (filters.city && p.city !== filters.city) return false
-      if (filters.category && p.category !== filters.category) return false
-      if (filters.status && p.status !== filters.status) return false
-      if (filters.scope === "mine" && user?.id && p.ownerId !== user.id) return false
-      if (
-        filters.scope === "reserved_by_me" &&
-        user?.id &&
-        p.reservedById !== user.id
-      )
-        return false
-      if (q && !p.name.toLowerCase().includes(q)) return false
-      return true
-    })
-    if (userLat != null && userLng != null) {
-      rows = [...rows].sort((a, b) => {
-        const da =
-          a.lat != null && a.lng != null
-            ? haversineKm(userLat, userLng, a.lat, a.lng)
-            : 9999
-        const db =
-          b.lat != null && b.lng != null
-            ? haversineKm(userLat, userLng, b.lat, b.lng)
-            : 9999
-        return da - db
-      })
-    }
-    return rows
-  }, [listings, filters, userLat, userLng, user?.id])
-
-  const stats = useMemo(() => {
-    const t = todayStr()
-    const valid = listings.filter((p) => p.expiryDate >= t)
-    const reserved = valid.filter((p) => p.status === "reserved")
-    const active = valid.filter((p) => p.status === "available")
-    return {
-      itemsSaved: reserved.length,
-      co2Kg: co2TotalForListings(reserved),
-      activeCount: active.length,
-    }
-  }, [listings])
-
-  const dashboard = useMemo(() => {
-    const t = todayStr()
-    const all = listings.filter((p) => p.expiryDate >= t)
-    const res = all.filter((p) => p.status === "reserved")
-    const avail = all.filter((p) => p.status === "available")
-    const pct = all.length ? Math.round((res.length / all.length) * 100) : 0
-    const cc: Record<string, number> = {}
-    const ci: Record<string, number> = {}
-    all.forEach((p) => {
-      cc[p.category] = (cc[p.category] || 0) + 1
-      const k = p.city || "?"
-      ci[k] = (ci[k] || 0) + 1
-    })
-    const tc = Object.entries(cc).sort((a, b) => b[1] - a[1])[0]
-    const tci = Object.entries(ci).sort((a, b) => b[1] - a[1])[0]
-    return {
-      total: all.length,
-      rescuePct: pct,
-      reservedCount: res.length,
-      co2: co2TotalForListings(res),
-      active: avail.length,
-      topCategory: tc ? { key: tc[0], count: tc[1] } : null,
-      topCity: tci ? { name: tci[0], count: tci[1] } : null,
-    }
-  }, [listings])
+  // Mesafe hem filtre (bounding box, sunucuda) hem sıralama (burada) için
+  // kullanılır. Kutu köşelerindeki fazlalıklar burada kesin mesafeyle elenir.
+  const listings = useMemo(() => {
+    if (!userCoords) return rawListings
+    const withDist = rawListings.map((l) => ({
+      l,
+      d: l.lat != null && l.lng != null ? haversineKm(userCoords.lat, userCoords.lng, l.lat, l.lng) : Infinity,
+    }))
+    const filtered = filters.maxDistanceKm
+      ? withDist.filter((x) => x.d <= (filters.maxDistanceKm as number))
+      : withDist
+    if (filters.sort === "distance") filtered.sort((a, b) => a.d - b.d)
+    return filtered.map((x) => x.l)
+  }, [rawListings, userCoords, filters.maxDistanceKm, filters.sort])
 
   const addListing = useCallback(
-    async (input: {
-      name: string
-      category: string
-      country: string
-      city: string
-      expiryDate: string
-      lat: number | null
-      lng: number | null
-      photoDataUrl: string | null
-      weightKg: number
-    }) => {
-      const { data: sess } = await supabase.auth.getSession()
-      if (!sess.session?.user) {
-        throw new Error("SIGN_IN_REQUIRED")
-      }
-      const uid = sess.session.user.id
+    async (input: NewListingInput) => {
+      if (!userId) throw new Error("SIGN_IN_REQUIRED")
       const id = newListingId()
       let photoUrl: string | null = null
+      let photoFailed = false
       if (input.photoDataUrl?.startsWith("data:")) {
-        photoUrl = await uploadListingPhoto(id, input.photoDataUrl)
+        photoUrl = await uploadListingPhoto(userId, id, input.photoDataUrl)
+        photoFailed = photoUrl == null
       }
-      const row: InsertListingInput = {
+      const { error: insErr } = await insertListing({
         id,
         name: input.name,
+        description: input.description,
         category: input.category,
+        quantity: input.quantity,
+        unit: input.unit,
+        storageConditions: input.storageConditions,
+        expiryDate: input.expiryDate,
         country: input.country,
         city: input.city,
-        expiryDate: input.expiryDate,
         carbonValue: calculateFoodCo2Kg(input.category, input.weightKg),
-        ownerId: uid,
-        ownerUsername: profile?.username ?? sess.session.user.email?.split("@")[0] ?? null,
+        ownerId: userId,
         lat: input.lat,
         lng: input.lng,
         photoUrl,
+      })
+      if (insErr) {
+        // İlan kaydedilemediyse yüklenen fotoğrafı da geri al (yetim dosya kalmasın).
+        if (photoUrl) await removeListingPhotoByPublicUrl(photoUrl)
+        throw new Error(insErr.message)
       }
-      const { error: insErr } = await insertListing(row)
-      if (insErr) throw insErr
-      await incrementUserScore(uid)
-      await refreshProfile()
-      await refreshListings()
+      await refreshAll()
+      return { photoFailed }
     },
-    [profile?.username, refreshListings, refreshProfile]
+    [userId, refreshAll]
+  )
+
+  const updateListing = useCallback(
+    async (id: string, fields: ListingFormFields & { weightKg: number }) => {
+      const { weightKg, ...rest } = fields
+      await updateListingFields(id, {
+        ...rest,
+        carbonValue: calculateFoodCo2Kg(rest.category, weightKg),
+      })
+      await refreshAll()
+    },
+    [refreshAll]
+  )
+
+  const changeListingStatus = useCallback(
+    async (id: string, status: "available" | "cancelled") => {
+      await setListingStatus(id, status)
+      await refreshAll()
+    },
+    [refreshAll]
   )
 
   const reserveListingById = useCallback(
-    async (id: string) => {
-      if (!user?.id) throw new Error("SIGN_IN_REQUIRED")
-      const { error: uErr } = await reserveListing(id, user.id)
-      if (uErr) throw uErr
-      await incrementUserScore(user.id)
-      await refreshProfile()
-      await refreshListings()
+    async (id: string, note: string | null = null) => {
+      if (!userId) throw new Error("GP_AUTH_REQUIRED")
+      // Müsaitlik kontrolü ve kayıt veritabanında tek işlemde yapılır.
+      await reserveListing(id, note)
+      await refreshAll()
     },
-    [user?.id, refreshListings, refreshProfile]
+    [userId, refreshAll]
   )
 
-  const deleteListingById = useCallback(
-    async (id: string) => {
-      if (!user?.id) return false
-      const item = listings.find((p) => p.id === id)
-      if (item?.photo) await removeListingPhotoByPublicUrl(item.photo)
-      const { error: dErr } = await deleteListingAsOwner(id, user.id)
-      if (dErr) {
-        console.error(dErr)
-        return false
-      }
-      await refreshListings()
-      return true
+  const deleteListing = useCallback(
+    async (listing: Listing) => {
+      if (!userId) throw new Error("GP_AUTH_REQUIRED")
+      await deleteListingAsOwner(listing.id, userId)
+      // Fotoğraf, ilan başarıyla silindikten SONRA kaldırılır.
+      if (listing.photo) await removeListingPhotoByPublicUrl(listing.photo)
+      await refreshAll()
     },
-    [user?.id, listings, refreshListings]
+    [userId, refreshAll]
   )
+
+  const stats = useMemo(
+    () => ({
+      itemsSaved: publicStats.rescued,
+      co2Kg: formatCo2Kg(publicStats.co2Kg),
+      activeCount: publicStats.active,
+    }),
+    [publicStats]
+  )
+
+  const dashboard = useMemo(() => {
+    const topCity = publicStats.cities[0]
+    return {
+      total: publicStats.total,
+      rescuePct: publicStats.total ? Math.round((publicStats.rescued / publicStats.total) * 100) : 0,
+      reservedCount: publicStats.rescued,
+      co2: formatCo2Kg(publicStats.co2Kg),
+      active: publicStats.active,
+      topCategory: publicStats.topCategory,
+      topCity: topCity ? { name: topCity.city, count: topCity.total } : null,
+    }
+  }, [publicStats])
 
   const value: FoodShareContextValue = {
     listings,
     loading,
+    loadingMore,
+    hasMore,
     error,
-    refreshListings,
+    loadMore,
+    refreshListings: refreshAll,
     filters,
     setFilters,
-    filteredListings,
+    resetFilters,
     userLat,
     userLng,
     setUserCoords,
     pickedLocation,
     setPickedLocation,
+    focusedListingId,
+    focusListing: setFocusedListingId,
     addListing,
+    updateListing,
+    changeListingStatus,
     reserveListingById,
-    deleteListingById,
+    deleteListing,
+    dataVersion,
     stats,
     dashboard,
+    cityStats: publicStats.cities,
   }
 
-  return (
-    <FoodShareContext.Provider value={value}>{children}</FoodShareContext.Provider>
-  )
+  return <FoodShareContext.Provider value={value}>{children}</FoodShareContext.Provider>
 }
 
 export function useFoodShare() {

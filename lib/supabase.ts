@@ -1,5 +1,15 @@
 import { createClient } from '@supabase/supabase-js'
 
+/**
+ * Tarayıcıda kullanılan tek Supabase istemcisi. Yalnızca herkese açık
+ * "anon / publishable" anahtarı kullanır; yetki kontrolü veritabanındaki RLS
+ * politikaları ve RPC fonksiyonlarıyla yapılır.
+ *
+ * Güvenlik: service_role anahtarı RLS'i atlar ve ASLA bu dosyada ya da
+ * NEXT_PUBLIC_ ile başlayan bir değişkende kullanılmamalıdır. (Eski sürümdeki
+ * kullanılmayan createServerSupabaseClient bu nedenle kaldırıldı.)
+ */
+
 /** Placeholders allow `next build` when env vars are not injected (set real values in `.env.local`). */
 const supabaseUrl =
   process.env.NEXT_PUBLIC_SUPABASE_URL ?? 'https://placeholder.supabase.co'
@@ -13,10 +23,3 @@ export const supabase = createClient(supabaseUrl, supabaseAnonKey, {
     detectSessionInUrl: true,
   },
 })
-
-// Server-side client (for API routes)
-export function createServerSupabaseClient() {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL ?? 'https://placeholder.supabase.co'
-  const key = process.env.SUPABASE_SERVICE_ROLE_KEY ?? 'service-role-placeholder'
-  return createClient(url, key)
-}

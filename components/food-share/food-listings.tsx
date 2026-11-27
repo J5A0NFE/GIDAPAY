@@ -2,40 +2,51 @@
 
 import { useEffect, useState } from "react"
 import { motion, AnimatePresence } from "framer-motion"
-import { Search, Filter, Grid3X3, List, Leaf, ChevronDown } from "lucide-react"
+import { Search, Filter, Grid3X3, List, Leaf, ChevronDown, AlertCircle } from "lucide-react"
 import { FoodCard } from "./food-card"
 import { Button } from "@/components/ui/button"
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog"
 import { useFoodShare } from "@/contexts/food-share-context"
 import { useAuthContext } from "@/contexts/auth-context"
 import { CATEGORY_KEYS, COUNTRIES } from "@/lib/constants/food-share"
 import { useLocale } from "@/contexts/locale-context"
 import { ReviewDialog } from "./review-dialog"
 import { ChatDialog } from "./chat-dialog"
+import { ReserveDialog } from "./reserve-dialog"
+import { ListingEditDialog } from "./listing-edit-dialog"
+import { useOpenAuth } from "./app-shell"
+import { useErrorMessage } from "@/hooks/use-error-message"
 import { toast } from "sonner"
-import type { Listing } from "@/lib/types/food-share"
+import type { Listing, ListingSort } from "@/lib/types/food-share"
+
+/** Mesafe filtresi seçenekleri (km). */
+const DISTANCE_OPTIONS = [1, 3, 5, 10, 25, 50]
 
 export function FoodListings() {
   const {
-    filteredListings,
+    listings,
+    loading,
+    loadingMore,
+    hasMore,
+    error,
+    loadMore,
+    refreshListings,
     filters,
     setFilters,
-    reserveListingById,
-    deleteListingById,
+    resetFilters,
+    deleteListing,
+    focusListing,
     userLat,
     userLng,
   } = useFoodShare()
   const { user, profile } = useAuthContext()
   const { t, categoryLabel } = useLocale()
+  const openAuth = useOpenAuth()
+  const toMessage = useErrorMessage()
+  const hasLocation = userLat != null && userLng != null
+  // Herhangi bir filtre seçili mi? (Boş ekran mesajını seçmek için.)
+  const hasActiveFilter =
+    !!filters.search || !!filters.country || !!filters.city || !!filters.category ||
+    !!filters.status || !!filters.scope || filters.maxDistanceKm != null
 
   const [viewMode, setViewMode] = useState<"grid" | "list">("grid")
 
@@ -53,8 +64,9 @@ export function FoodListings() {
         ? "reserved"
         : "all"
 
-  const [requestOpen, setRequestOpen] = useState(false)
+  // Rezervasyon / düzenleme pencerelerinde açık olan ilan (null = kapalı).
   const [pendingListing, setPendingListing] = useState<Listing | null>(null)
+  const [editTarget, setEditTarget] = useState<Listing | null>(null)
 
   const [reviewOpen, setReviewOpen] = useState(false)
   const [reviewTarget, setReviewTarget] = useState<Listing | null>(null)
@@ -62,34 +74,19 @@ export function FoodListings() {
   const [chatOpen, setChatOpen] = useState(false)
   const [chatTarget, setChatTarget] = useState<Listing | null>(null)
 
-  const resetFilters = () => {
-    setFilters({
-      search: "",
-      country: "",
-      city: "",
-      category: "",
-      status: "",
-      scope: "",
-    })
-  }
-
-  const confirmRequest = async () => {
-    if (!pendingListing) return
-    try {
-      await reserveListingById(pendingListing.id)
-      toast.success(t("listings.toastReserved"))
-    } catch (e: unknown) {
-      toast.error(e instanceof Error ? e.message : t("listings.toastFailed"))
-    }
-    setPendingListing(null)
-    setRequestOpen(false)
-  }
-
-  const handleDelete = async (id: string) => {
+  const handleDelete = async (listing: Listing) => {
     if (!confirm(t("listings.deleteConfirm"))) return
-    const ok = await deleteListingById(id)
-    if (ok) toast.success(t("listings.toastDeleted"))
-    else toast.error(t("listings.toastDeleteFailed"))
+    try {
+      await deleteListing(listing)
+      toast.success(t("listings.toastDeleted"))
+    } catch (e) {
+      toast.error(toMessage(e))
+    }
+  }
+
+  const showOnMap = (listing: Listing) => {
+    focusListing(listing.id)
+    document.getElementById("map")?.scrollIntoView({ behavior: "smooth" })
   }
 
   const handleShare = async (id: string, name: string) => {
@@ -119,15 +116,15 @@ export function FoodListings() {
       }, 3000)
     }, 400)
     return () => window.clearTimeout(timer)
-  }, [filteredListings])
+  }, [listings])
 
   const openRequest = (p: Listing) => {
     if (!user) {
       toast.message(t("listings.toastSignInRequest"))
+      openAuth()
       return
     }
     setPendingListing(p)
-    setRequestOpen(true)
   }
 
   const openReview = (p: Listing) => {
@@ -186,7 +183,7 @@ export function FoodListings() {
               viewport={{ once: true }}
               className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-secondary/20 border border-secondary/30 text-sm font-semibold text-secondary"
             >
-              {t("listings.count", { count: filteredListings.length })}
+              {t("listings.count", { count: listings.length })}{hasMore ? "+" : ""}
             </motion.span>
           </div>
 
@@ -265,6 +262,48 @@ export function FoodListings() {
                 <ChevronDown className="absolute right-4 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground pointer-events-none" />
               </div>
 
+              <div className="relative min-w-[160px]">
+                <select
+                  aria-label={t("filters.distance")}
+                  value={filters.maxDistanceKm ?? ""}
+                  disabled={!hasLocation}
+                  title={hasLocation ? undefined : t("filters.needLocation")}
+                  onChange={(e) =>
+                    setFilters((f) => ({
+                      ...f,
+                      maxDistanceKm: e.target.value ? Number(e.target.value) : null,
+                    }))
+                  }
+                  className="appearance-none w-full lg:w-44 px-4 py-3 pr-10 rounded-xl bg-background border border-border focus:border-primary outline-none cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  <option value="">{t("filters.anyDistance")}</option>
+                  {DISTANCE_OPTIONS.map((km) => (
+                    <option key={km} value={km}>
+                      {t("filters.withinKm", { km })}
+                    </option>
+                  ))}
+                </select>
+                <ChevronDown className="absolute right-4 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground pointer-events-none" />
+              </div>
+
+              <div className="relative min-w-[160px]">
+                <select
+                  aria-label={t("filters.sort")}
+                  value={filters.sort}
+                  onChange={(e) => setFilters((f) => ({ ...f, sort: e.target.value as ListingSort }))}
+                  className="appearance-none w-full lg:w-44 px-4 py-3 pr-10 rounded-xl bg-background border border-border focus:border-primary outline-none cursor-pointer"
+                >
+                  <option value="newest">{t("filters.sortNewest")}</option>
+                  <option value="expiry">{t("filters.sortExpiry")}</option>
+                  {hasLocation && <option value="distance">{t("filters.sortDistance")}</option>}
+                </select>
+                <ChevronDown className="absolute right-4 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground pointer-events-none" />
+              </div>
+
+              {!hasLocation && (
+                <p className="w-full text-xs text-muted-foreground">{t("filters.needLocation")}</p>
+              )}
+
               {scopeFilters.length > 0 && (
                 <div className="flex gap-2 flex-wrap w-full">
                   {scopeFilters.map((scope) => (
@@ -318,6 +357,7 @@ export function FoodListings() {
               <div className="flex gap-1 p-1 bg-muted rounded-xl">
                 <button
                   type="button"
+                  aria-label="Grid"
                   onClick={() => setViewMode("grid")}
                   className={`p-2 rounded-lg transition-all ${
                     viewMode === "grid" ? "bg-background shadow" : ""
@@ -327,6 +367,7 @@ export function FoodListings() {
                 </button>
                 <button
                   type="button"
+                  aria-label="List"
                   onClick={() => setViewMode("list")}
                   className={`p-2 rounded-lg transition-all ${
                     viewMode === "list" ? "bg-background shadow" : ""
@@ -344,77 +385,100 @@ export function FoodListings() {
           </div>
         </motion.div>
 
-        <AnimatePresence mode="wait">
-          {filteredListings.length > 0 ? (
-            <motion.div
-              key="listings"
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              className={`grid gap-6 ${
-                viewMode === "grid"
-                  ? "grid-cols-1 sm:grid-cols-2 lg:grid-cols-3"
-                  : "grid-cols-1"
-              }`}
-            >
-              {filteredListings.map((listing, index) => (
-                <FoodCard
-                  key={listing.id}
-                  listing={listing}
-                  index={index}
-                  userLat={userLat}
-                  userLng={userLng}
-                  currentUserId={user?.id ?? null}
-                  onRequest={() => openRequest(listing)}
-                  onReview={() => openReview(listing)}
-                  onChat={() => openChat(listing)}
-                  onDelete={() => void handleDelete(listing.id)}
-                  onShare={() => void handleShare(listing.id, listing.name)}
-                />
-              ))}
-            </motion.div>
-          ) : (
-            <motion.div
-              key="empty"
-              initial={{ opacity: 0, scale: 0.9 }}
-              animate={{ opacity: 1, scale: 1 }}
-              exit={{ opacity: 0, scale: 0.9 }}
-              className="text-center py-16"
-            >
-              <div className="text-6xl mb-4">🌾</div>
-              <h3 className="text-xl font-bold mb-2">{t("listings.emptyTitle")}</h3>
-              <p className="text-muted-foreground mb-6">{t("listings.emptyDesc")}</p>
-              <Button
-                onClick={() =>
-                  document.getElementById("add")?.scrollIntoView({ behavior: "smooth" })
-                }
-                className="rounded-xl bg-gradient-to-r from-primary to-secondary"
+        {/* Sonuç alanı: yükleniyor → hata → sonuç → boş ekran */}
+        {loading ? (
+          <div
+            className={`grid gap-6 ${viewMode === "grid" ? "grid-cols-1 sm:grid-cols-2 lg:grid-cols-3" : "grid-cols-1"}`}
+            aria-busy="true"
+          >
+            {Array.from({ length: 6 }).map((_, i) => (
+              <div key={i} className="h-96 rounded-2xl bg-muted/40 animate-pulse" />
+            ))}
+          </div>
+        ) : error ? (
+          <div className="text-center py-16 space-y-4" role="alert">
+            <AlertCircle className="w-10 h-10 text-destructive mx-auto" />
+            <p className="font-semibold">{t("errors.loadFailed")}</p>
+            <p className="text-sm text-muted-foreground">{error}</p>
+            <Button variant="outline" onClick={() => void refreshListings()}>
+              {t("common.retry")}
+            </Button>
+          </div>
+        ) : (
+          <AnimatePresence mode="wait">
+            {listings.length > 0 ? (
+              <motion.div key="listings" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
+                <div
+                  className={`grid gap-6 ${
+                    viewMode === "grid" ? "grid-cols-1 sm:grid-cols-2 lg:grid-cols-3" : "grid-cols-1"
+                  }`}
+                >
+                  {listings.map((listing, index) => (
+                    <FoodCard
+                      key={listing.id}
+                      listing={listing}
+                      index={index % 12}
+                      userLat={userLat}
+                      userLng={userLng}
+                      currentUserId={user?.id ?? null}
+                      onRequest={() => openRequest(listing)}
+                      onReview={() => openReview(listing)}
+                      onChat={() => openChat(listing)}
+                      onDelete={() => void handleDelete(listing)}
+                      onEdit={() => setEditTarget(listing)}
+                      onShowOnMap={() => showOnMap(listing)}
+                      onShare={() => void handleShare(listing.id, listing.name)}
+                    />
+                  ))}
+                </div>
+                {hasMore && (
+                  <div className="flex justify-center mt-8">
+                    <Button
+                      variant="outline"
+                      className="rounded-xl"
+                      disabled={loadingMore}
+                      onClick={() => void loadMore()}
+                    >
+                      {loadingMore ? t("common.loading") : t("common.loadMore")}
+                    </Button>
+                  </div>
+                )}
+              </motion.div>
+            ) : (
+              <motion.div
+                key="empty"
+                initial={{ opacity: 0, scale: 0.9 }}
+                animate={{ opacity: 1, scale: 1 }}
+                exit={{ opacity: 0, scale: 0.9 }}
+                className="text-center py-16"
               >
-                {t("listings.emptyCta")}
-              </Button>
-            </motion.div>
-          )}
-        </AnimatePresence>
+                <div className="text-6xl mb-4">🌾</div>
+                <h3 className="text-xl font-bold mb-2">
+                  {hasActiveFilter ? t("listingsExtra.noResultsTitle") : t("listings.emptyTitle")}
+                </h3>
+                <p className="text-muted-foreground mb-6">
+                  {hasActiveFilter ? t("listingsExtra.noResultsDesc") : t("listings.emptyDesc")}
+                </p>
+                {hasActiveFilter ? (
+                  <Button variant="outline" onClick={resetFilters} className="rounded-xl">
+                    {t("listings.reset")}
+                  </Button>
+                ) : (
+                  <Button
+                    onClick={() => document.getElementById("add")?.scrollIntoView({ behavior: "smooth" })}
+                    className="rounded-xl bg-gradient-to-r from-primary to-secondary"
+                  >
+                    {t("listings.emptyCta")}
+                  </Button>
+                )}
+              </motion.div>
+            )}
+          </AnimatePresence>
+        )}
       </div>
 
-      <AlertDialog open={requestOpen} onOpenChange={setRequestOpen}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>{t("listings.requestTitle")}</AlertDialogTitle>
-            <AlertDialogDescription>
-              {t("listings.requestDesc", { name: pendingListing?.name ?? "" })}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel onClick={() => setPendingListing(null)}>
-              {t("listings.cancel")}
-            </AlertDialogCancel>
-            <AlertDialogAction onClick={() => void confirmRequest()}>
-              {t("listings.confirm")}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <ReserveDialog listing={pendingListing} onOpenChange={(v) => !v && setPendingListing(null)} />
+      <ListingEditDialog listing={editTarget} onOpenChange={(v) => !v && setEditTarget(null)} />
 
       <ReviewDialog
         open={reviewOpen}

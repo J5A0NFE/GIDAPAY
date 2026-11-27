@@ -6,26 +6,14 @@ import { useLocale } from "@/contexts/locale-context"
 import { useMemo } from "react"
 
 export function CityLeaderboard() {
-  const { listings } = useFoodShare()
+  // Şehir sayımları veritabanında yapılır (get_public_stats); burada yalnızca gösterilir.
+  const { cityStats } = useFoodShare()
   const { t } = useLocale()
 
   const rows = useMemo(() => {
-    const ci: Record<
-      string,
-      { city: string; country: string; total: number; active: number }
-    > = {}
-    listings.forEach((p) => {
-      if (!p.city) return
-      const k = `${p.city}|${p.country || ""}`
-      if (!ci[k])
-        ci[k] = { city: p.city, country: p.country || "", total: 0, active: 0 }
-      ci[k].total++
-      if (p.status === "available") ci[k].active++
-    })
-    const sorted = Object.values(ci).sort((a, b) => b.total - a.total).slice(0, 8)
-    const max = sorted[0]?.total || 1
-    return sorted.map((c, i) => ({ ...c, max, rank: i }))
-  }, [listings])
+    const max = cityStats[0]?.total || 1
+    return cityStats.map((c, i) => ({ ...c, max, rank: i }))
+  }, [cityStats])
 
   return (
     <section className="py-12 border-y border-border bg-muted/10">

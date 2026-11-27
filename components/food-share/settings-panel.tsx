@@ -7,9 +7,7 @@ import {
   SheetTitle,
   SheetDescription,
 } from "@/components/ui/sheet"
-import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
-import { useLocale } from "@/contexts/locale-context"
 import { useAuthContext } from "@/contexts/auth-context"
 import { ACCENT_COLOR_KEY } from "@/lib/constants/food-share"
 import { useEffect, useState } from "react"
@@ -36,7 +34,6 @@ const THEME_OPTIONS = [
 ]
 
 export function SettingsPanel({ open, onOpenChange }: SettingsPanelProps) {
-  const { t } = useLocale()
   const { user, profile } = useAuthContext()
   const [accent, setAccent] = useState("#16a34a")
   const [theme, setTheme] = useState("system")

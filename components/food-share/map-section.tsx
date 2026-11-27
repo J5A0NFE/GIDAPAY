@@ -1,7 +1,9 @@
 "use client"
 
 import dynamic from "next/dynamic"
-import { useCallback, useState } from "react"
+import { useCallback, useMemo, useState } from "react"
+import type { Listing } from "@/lib/types/food-share"
+import { effectiveListingStatus } from "@/lib/utils/listing-status"
 import { motion } from "framer-motion"
 import { MapPin, Navigation } from "lucide-react"
 import { Button } from "@/components/ui/button"
@@ -20,9 +22,18 @@ function MapSkeleton() {
 }
 
 export function MapSection() {
-  const { filteredListings, pickedLocation, setPickedLocation, setUserCoords } =
+  // Harita, keşfet listesiyle AYNI filtrelenmiş diziyi kullanır.
+  const { listings, pickedLocation, setPickedLocation, setUserCoords, focusedListingId } =
     useFoodShare()
-  const { t } = useLocale()
+  const { t, categoryLabel } = useLocale()
+  const popupLabels = useMemo(
+    () => ({
+      status: (l: Listing) => t(`status.${effectiveListingStatus(l)}`),
+      category: (l: Listing) => categoryLabel(l.category),
+      details: t("mapExtra.viewDetails"),
+    }),
+    [t, categoryLabel]
+  )
 
   const [mapToast, setMapToast] = useState<string | null>(null)
   const [locateCenter, setLocateCenter] = useState<{ lat: number; lng: number } | null>(null)
@@ -56,6 +67,8 @@ export function MapSection() {
       },
       () => {
         done()
+        setMapToast(t("map.locationDenied"))
+        window.setTimeout(() => setMapToast(null), 2500)
       },
       { timeout: 6000 }
     )
@@ -104,7 +117,9 @@ export function MapSection() {
           className="relative glass rounded-3xl overflow-hidden"
         >
           <LeafletMap
-            listings={filteredListings}
+            listings={listings}
+            focusedListingId={focusedListingId}
+            popupLabels={popupLabels}
             pickedLocation={pickedLocation}
             onPickLocation={onPickLocation}
             locateCenter={locateCenter}

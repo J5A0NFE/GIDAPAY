@@ -68,14 +68,13 @@ export async function listCounterpartsForOwner(
     .limit(200)
 
     if (error) {
-      console.log("FULL ERROR:")
-      console.log(JSON.stringify(error, null, 2))
+      console.error("listCounterpartsForOwner", error.message)
       return []
     }
 
   const map = new Map<string, ConversationCounterpart>()
   for (const row of data ?? []) {
-    const r = row as {
+    const r = row as unknown as {
       sender_id: string
       receiver_id: string
       created_at: string

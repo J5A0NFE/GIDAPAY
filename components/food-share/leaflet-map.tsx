@@ -10,6 +10,16 @@ interface LeafletMapProps {
   pickedLocation: { lat: number; lng: number } | null
   onPickLocation: (lat: number, lng: number) => void
   locateCenter?: { lat: number; lng: number } | null
+  /** Listede "Haritada göster" denilen ilan; harita oraya gider ve özeti açar. */
+  focusedListingId?: string | null
+  /** Açılır özet (popup) için çevrilmiş etiketler. */
+  popupLabels: {
+    status: (l: Listing) => string
+    category: (l: Listing) => string
+    details: string
+  }
+  /** Tailwind yükseklik sınıfı (detay sayfasında daha küçük harita). */
+  heightClass?: string
 }
 
 export function LeafletMap({
@@ -17,13 +27,22 @@ export function LeafletMap({
   pickedLocation,
   onPickLocation,
   locateCenter,
+  focusedListingId,
+  popupLabels,
+  heightClass = "h-[400px] lg:h-[500px]",
 }: LeafletMapProps) {
   const containerRef = useRef<HTMLDivElement>(null)
   const mapRef = useRef<L.Map | null>(null)
-  const markersRef = useRef<L.Marker[]>([])
+  // İlan ID → işaretçi. Odaklanılacak ilanın işaretçisine doğrudan erişmek için Map kullanılır.
+  const markersRef = useRef<Map<string, L.Marker>>(new Map())
+  const labelsRef = useRef(popupLabels)
+  useEffect(() => {
+    pickHandlerRef.current = onPickLocation
+    labelsRef.current = popupLabels
+  }, [onPickLocation, popupLabels])
   const pickRef = useRef<L.Marker | null>(null)
+  // Leaflet olay dinleyicileri bir kez bağlanır; en güncel callback'e ref üzerinden ulaşılır.
   const pickHandlerRef = useRef(onPickLocation)
-  pickHandlerRef.current = onPickLocation
 
   useEffect(() => {
     if (!containerRef.current || mapRef.current) return
@@ -46,24 +65,39 @@ export function LeafletMap({
     const map = mapRef.current
     if (!map) return
     markersRef.current.forEach((m) => m.remove())
-    markersRef.current = []
+    markersRef.current.clear()
+    const labels = labelsRef.current
     listings.forEach((p) => {
       if (p.lat == null || p.lng == null) return
-      const isRes = p.status === "reserved"
+      const isAvailable = p.status === "available"
       const icon = L.divIcon({
-        html: `<div style="width:14px;height:14px;border-radius:50%;background:${isRes ? "#c0392b" : "#2a8030"};border:2px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,.3)"></div>`,
+        html: `<div style="width:14px;height:14px;border-radius:50%;background:${isAvailable ? "#2a8030" : "#9ca3af"};border:2px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,.3)"></div>`,
         className: "",
         iconSize: [14, 14],
         iconAnchor: [7, 7],
       })
-      const m = L.marker([p.lat, p.lng], { icon })
-        .bindPopup(
-          `<b>${escapeHtml(p.name)}</b><br>${[p.city, p.country].filter(Boolean).join(", ")}`
-        )
-        .addTo(map)
-      markersRef.current.push(m)
+      // Popup içeriği HTML metni olduğu için kullanıcı girdileri escape edilir (XSS önlemi).
+      const href = `/ilan/${encodeURIComponent(p.id)}`
+      const popup = `
+        <div style="min-width:160px">
+          <b>${escapeHtml(p.name)}</b><br>
+          <span style="font-size:12px">${escapeHtml(labels.category(p))} · ${escapeHtml(labels.status(p))}</span><br>
+          <span style="font-size:12px;color:#666">${escapeHtml([p.city, p.country].filter(Boolean).join(", "))}</span><br>
+          <a href="${href}" style="font-weight:600">${escapeHtml(labels.details)} →</a>
+        </div>`
+      const m = L.marker([p.lat, p.lng], { icon }).bindPopup(popup).addTo(map)
+      markersRef.current.set(p.id, m)
     })
   }, [listings])
+
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map || !focusedListingId) return
+    const marker = markersRef.current.get(focusedListingId)
+    if (!marker) return
+    map.setView(marker.getLatLng(), Math.max(map.getZoom(), 14))
+    marker.openPopup()
+  }, [focusedListingId, listings])
 
   useEffect(() => {
     const map = mapRef.current
@@ -103,7 +137,7 @@ export function LeafletMap({
   return (
     <div
       ref={containerRef}
-      className="h-[400px] lg:h-[500px] w-full rounded-3xl border border-border z-0"
+      className={`${heightClass} w-full rounded-3xl border border-border z-0`}
     />
   )
 }
@@ -114,4 +148,5 @@ function escapeHtml(s: string) {
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;")
 }
