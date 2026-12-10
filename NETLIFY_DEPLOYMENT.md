@@ -4,7 +4,7 @@
 
 ## Adim 1-2: Kod GitHub'da
 
-Proje GitHub reposundadır (`J5A0NFE/GıdaPay`). Netlify bu repoya bağlanır; her `main` push'unda otomatik yayınlanır.
+Proje [J5A0NFE/GIDAPAY](https://github.com/J5A0NFE/GIDAPAY) reposundadır. Netlify bu repoya bağlanır; her `main` push'unda otomatik yayınlanır.
 
 ## Adim 3: Netlify Ayarlari
 

@@ -37,8 +37,8 @@ GıdaPay; bireylerin, işletmelerin ve yardım kuruluşlarının **ihtiyaç fazl
 Gerekenler: **Node.js 20** (LTS) ve bir Supabase projesi.
 
 ```bash
-git clone https://github.com/J5A0NFE/GıdaPay.git
-cd G-daPay
+git clone https://github.com/J5A0NFE/GIDAPAY.git
+cd GIDAPAY
 npm install
 cp .env.example .env.local      # sonra içini kendi değerlerinizle doldurun
 npm run dev                     # http://localhost:3000
