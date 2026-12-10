@@ -1,4 +1,3 @@
-import { calculateFoodCo2Kg, formatCo2Kg } from "@/lib/emissions/food-co2"
 import type { Listing } from "@/lib/types/food-share"
 
 export function todayStr(): string {
@@ -36,21 +35,6 @@ export function haversineKm(
   return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a))
 }
 
-/** Display CO₂ for a listing (uses stored carbon_value from DB). */
-export function getListingCo2Kg(listing: Listing): number {
-  if (listing.carbonValue > 0) return listing.carbonValue
-  return calculateFoodCo2Kg(listing.category, 1)
-}
-
-export function getCo2ForCategory(category: string, weightKg = 1): number {
-  return calculateFoodCo2Kg(category, weightKg)
-}
-
-export function co2TotalForListings(items: Listing[]): string {
-  const sum = items.reduce((s, p) => s + getListingCo2Kg(p), 0)
-  return formatCo2Kg(sum)
-}
-
 const EMOJI: Record<string, string> = {
   "Fruits & Vegetables": "🥬",
   "Bread & Bakery": "🍞",
@@ -69,4 +53,14 @@ export function newListingId(): string {
 export function formatDistanceKm(km: number): string {
   if (km < 1) return `${(km * 1000).toFixed(0)}m`
   return `${km.toFixed(1)}km`
+}
+
+/** "2 kg", "3 adet" gibi miktar metni. Birim etiketi çeviriden gelir. */
+export function formatQuantity(
+  quantity: number | null,
+  unitLabel: string | null
+): string | null {
+  if (quantity == null) return null
+  const q = Number.isInteger(quantity) ? String(quantity) : quantity.toFixed(1)
+  return unitLabel ? `${q} ${unitLabel}` : q
 }

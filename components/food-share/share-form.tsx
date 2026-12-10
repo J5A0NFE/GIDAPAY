@@ -21,8 +21,23 @@ import { useFoodShare } from "@/contexts/food-share-context"
 import { useAuthContext } from "@/contexts/auth-context"
 import { CATEGORY_KEYS, COUNTRIES } from "@/lib/constants/food-share"
 import { useLocale } from "@/contexts/locale-context"
-import { calculateFoodCo2Kg } from "@/lib/emissions/food-co2"
+import {
+  ListingImpactFields,
+  emptyImpactValues,
+  parseImpactValues,
+  type ImpactValues,
+} from "./listing-impact-fields"
 import { toast } from "sonner"
+import { guessCityFromIp, reverseGeocode } from "@/lib/geo/location"
+import { useDeviceLocation } from "@/hooks/use-device-location"
+import { GeoStatus } from "./geo-status"
+import { useErrorMessage } from "@/hooks/use-error-message"
+import {
+  ListingDetailFields,
+  emptyDetailValues,
+  parseQuantity,
+  type ListingDetailValues,
+} from "./listing-detail-fields"
 
 function buildDateOptions(
   locale: string,
@@ -47,7 +62,8 @@ function buildDateOptions(
 }
 
 export function ShareForm() {
-  const { addListing, pickedLocation, setPickedLocation } = useFoodShare()
+  const { addListing, pickedLocation, setPickedLocation, setMapClickMode } = useFoodShare()
+  const device = useDeviceLocation()
   const { user } = useAuthContext()
   const { t, categoryLabel, dateLocale } = useLocale()
 
@@ -60,12 +76,18 @@ export function ShareForm() {
   const [lngIn, setLngIn] = useState("")
   const [addrHint, setAddrHint] = useState("")
   const [ipStatus, setIpStatus] = useState("")
+  const [neighborhood, setNeighborhood] = useState("")
+  const [coordError, setCoordError] = useState("")
 
   const [imagePreview, setImagePreview] = useState<string | null>(null)
   const [isSubmitted, setIsSubmitted] = useState(false)
   const [isLoading, setIsLoading] = useState(false)
 
-  const [weightKg, setWeightKg] = useState("1")
+  // Yiyecek türü, ağırlık ve beyan edilen değer (etki istatistiklerine girer).
+  const [impactValues, setImpactValues] = useState<ImpactValues>(emptyImpactValues)
+  // Açıklama, miktar, birim ve saklama koşulu (ortak bileşen yönetir).
+  const [details, setDetails] = useState<ListingDetailValues>(emptyDetailValues)
+  const toMessage = useErrorMessage()
   const [errors, setErrors] = useState<Record<string, string>>({})
 
   const perks = useMemo(
@@ -102,94 +124,74 @@ export function ShareForm() {
     [dateLocale, t]
   )
 
+  /**
+   * Haritadaki turuncu işaret (pickedLocation) ilan konumunun TEK kaynağıdır.
+   * İşaret değişince (tıklama, sürükleme, GPS veya elle koordinat) enlem/boylam
+   * kutuları güncellenir ve adres ters çözülerek ülke / şehir / mahalle doldurulur.
+   * Nominatim'i yormamak için 700 ms beklenir; yeni bir nokta gelirse eski istek iptal edilir.
+   */
   useEffect(() => {
     if (!pickedLocation) return
     setLatIn(pickedLocation.lat.toFixed(5))
     setLngIn(pickedLocation.lng.toFixed(5))
-    let cancelled = false
-    const { lat, lng } = pickedLocation
-    setAddrHint("…")
-    fetch(
-      `https://nominatim.openstreetmap.org/reverse?lat=${lat}&lon=${lng}&format=json`,
-      { headers: { "Accept-Language": "en" } }
-    )
-      .then((r) => r.json())
-      .then((d) => {
-        if (cancelled || !d?.display_name) return
-        const a = d.address || {}
-        const parts = [
-          a.neighbourhood || a.suburb || a.quarter || a.village || a.town || a.city,
-          a.city || a.county,
-          a.country,
-        ].filter(Boolean)
-        setAddrHint(parts.length ? "📌 " + parts.join(", ") : "")
-      })
-      .catch(() => {
-        if (!cancelled) setAddrHint("")
-      })
-    return () => {
-      cancelled = true
-    }
-  }, [pickedLocation])
-
-  const syncCoordsToMap = useCallback(() => {
-    const lat = parseFloat(latIn)
-    const lng = parseFloat(lngIn)
-    if (Number.isNaN(lat) || Number.isNaN(lng)) return
-    setPickedLocation({ lat, lng })
-  }, [latIn, lngIn, setPickedLocation])
-
-  const detectIP = async () => {
-    setIpStatus(t("shareForm.detecting"))
+    setCoordError("")
     const controller = new AbortController()
-    const timer = window.setTimeout(() => controller.abort(), 7000)
-    try {
-      const res = await fetch("https://ipapi.co/json/", { signal: controller.signal })
-      window.clearTimeout(timer)
-      if (!res.ok) throw new Error("http")
-      const d = await res.json()
-      if (d.error) throw new Error(d.reason)
-      const countryName = d.country_name || ""
-      const cityName = d.city || ""
-      const lat = parseFloat(d.latitude)
-      const lng = parseFloat(d.longitude)
-      if (countryName) {
-        const keys = Object.keys(COUNTRIES)
-        const match = keys.find((k) => k === countryName)
-        setCountry(match || countryName)
+    setAddrHint("…")
+    const timer = window.setTimeout(async () => {
+      const r = await reverseGeocode(pickedLocation, controller.signal)
+      if (controller.signal.aborted) return
+      if (!r) {
+        setAddrHint("")
+        return
       }
-      if (cityName) setCity(cityName)
-      if (!Number.isNaN(lat) && !Number.isNaN(lng)) {
-        setPickedLocation({ lat, lng })
-      }
-      setIpStatus(
-        t("shareForm.detected", {
-          location: [cityName, countryName].filter(Boolean).join(", "),
-        })
-      )
-    } catch {
+      if (r.country) setCountry(r.country)
+      if (r.city) setCity(r.city)
+      if (r.neighborhood) setNeighborhood(r.neighborhood)
+      setAddrHint(r.label ? t("geo.addressFromMap", { label: r.label }) : "")
+    }, 700)
+    return () => {
+      controller.abort()
       window.clearTimeout(timer)
-      setIpStatus(t("shareForm.detectFailed"))
     }
-  }
+  }, [pickedLocation, t])
 
-  const detectGPS = () => {
-    if (!navigator.geolocation) {
-      setIpStatus(t("shareForm.geoUnavailable"))
+  /** Elle yazılan koordinatları doğrulayıp haritaya taşır. */
+  const syncCoordsToMap = useCallback(() => {
+    if (!latIn.trim() && !lngIn.trim()) return
+    const lat = parseFloat(latIn.replace(",", "."))
+    const lng = parseFloat(lngIn.replace(",", "."))
+    if (Number.isNaN(lat) || Number.isNaN(lng) || lat < -90 || lat > 90 || lng < -180 || lng > 180) {
+      setCoordError(t("geo.invalidCoords"))
       return
     }
-    setIpStatus(t("shareForm.gpsLoading"))
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        setPickedLocation({
-          lat: pos.coords.latitude,
-          lng: pos.coords.longitude,
-        })
-        setIpStatus(t("shareForm.gpsDone"))
-      },
-      () => setIpStatus(t("shareForm.gpsDenied")),
-      { timeout: 8000 }
-    )
+    setCoordError("")
+    if (pickedLocation && pickedLocation.lat === lat && pickedLocation.lng === lng) return
+    setPickedLocation({ lat, lng })
+  }, [latIn, lngIn, pickedLocation, setPickedLocation, t])
+
+  /** IP yalnızca ülke/şehir ÖNERİR; koordinat girmez (IP konumu çoğu zaman hatalıdır). */
+  const suggestCityFromIp = async () => {
+    setIpStatus(t("shareForm.detecting"))
+    const r = await guessCityFromIp()
+    if (!r || (!r.country && !r.city)) {
+      setIpStatus(t("shareForm.detectFailed"))
+      return
+    }
+    if (r.country) setCountry(r.country)
+    if (r.city) setCity(r.city)
+    setIpStatus(t("shareForm.detected", { location: [r.city, r.country].filter(Boolean).join(", ") }))
+  }
+
+  /** Cihaz konumunu (GPS) ilan konumu olarak kullanır. */
+  const locateListingWithDevice = async () => {
+    const fix = await device.locate()
+    if (fix) setPickedLocation({ lat: fix.lat, lng: fix.lng })
+  }
+
+  /** Haritayı "ilan konumu" moduna alır ve haritaya kaydırır. */
+  const pickOnMap = () => {
+    setMapClickMode("listing")
+    document.getElementById("map")?.scrollIntoView({ behavior: "smooth" })
   }
 
   const validate = () => {
@@ -199,8 +201,11 @@ export function ShareForm() {
     if (!country) e.country = t("shareForm.errCountry")
     if (!city.trim()) e.city = t("shareForm.errCity")
     if (!expiry) e.expiry = t("shareForm.errExpiry")
-    const w = parseFloat(weightKg)
-    if (Number.isNaN(w) || w < 0.1 || w > 500) e.weight = t("shareForm.errWeight")
+    const impact = parseImpactValues(impactValues)
+    if (impact.errors.weight) e.weight = t("impactForm.errWeight")
+    if (impact.errors.value) e.value = t("impactForm.errValue")
+    if (!parseQuantity(details.quantity).ok) e.quantity = t("shareExtra.errQuantity")
+    if (coordError) e.coords = coordError
     setErrors(e)
     return Object.keys(e).length === 0
   }
@@ -214,25 +219,39 @@ export function ShareForm() {
     }
     setIsLoading(true)
     try {
-      const lat = latIn ? parseFloat(latIn) : null
-      const lng = lngIn ? parseFloat(lngIn) : null
-      const w = parseFloat(weightKg)
-      await addListing({
+      // Kaydedilen konum = haritadaki işaret (kutulardaki değerle senkron).
+      const lat = pickedLocation?.lat ?? null
+      const lng = pickedLocation?.lng ?? null
+      const impact = parseImpactValues(impactValues)
+      const { photoFailed } = await addListing({
         name: name.trim(),
+        description: details.description.trim() || null,
+        quantity: parseQuantity(details.quantity).value,
+        unit: details.unit || null,
+        storageConditions: details.storage || null,
         category,
         country,
         city: city.trim(),
+        neighborhood: neighborhood.trim() || null,
         expiryDate: expiry,
-        lat: lat != null && !Number.isNaN(lat) ? lat : null,
-        lng: lng != null && !Number.isNaN(lng) ? lng : null,
+        lat,
+        lng,
         photoDataUrl: imagePreview,
-        weightKg: w,
+        foodType: impactValues.foodType || null,
+        weightKg: impact.weightKg,
+        estimatedValueTry: impact.valueTry,
       })
+      if (photoFailed) toast.warning(t("shareExtra.photoUploadFailed"))
       setIsSubmitted(true)
+      setDetails(emptyDetailValues)
+      setImpactValues(emptyImpactValues)
       setName("")
       setCategory("")
       setCountry("")
       setCity("")
+      setNeighborhood("")
+      setIpStatus("")
+      device.reset()
       setExpiry("")
       setLatIn("")
       setLngIn("")
@@ -250,7 +269,7 @@ export function ShareForm() {
       if (msg === "SIGN_IN_REQUIRED") {
         toast.message(t("shareForm.signInRequired"))
       } else {
-        toast.error(msg)
+        toast.error(toMessage(err))
       }
     } finally {
       setIsLoading(false)
@@ -410,6 +429,22 @@ export function ShareForm() {
                       </div>
                     </div>
 
+                    <ListingDetailFields
+                      value={details}
+                      onChange={setDetails}
+                      quantityError={errors.quantity}
+                    />
+
+                    <ListingImpactFields
+                      category={category}
+                      quantity={details.quantity}
+                      unit={details.unit}
+                      value={impactValues}
+                      onChange={setImpactValues}
+                      weightError={errors.weight}
+                      valueError={errors.value}
+                    />
+
                     <div className="grid sm:grid-cols-2 gap-4">
                       <div className="space-y-2">
                         <label className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
@@ -463,102 +498,104 @@ export function ShareForm() {
                       </div>
                     </div>
 
-                    <Button
-                      type="button"
-                      variant="outline"
-                      className="w-full border-dashed border-primary/40"
-                      onClick={detectIP}
-                    >
-                      <Navigation className="w-4 h-4 mr-2" />
-                      {t("shareForm.autoDetect")}
-                    </Button>
-                    {ipStatus && (
-                      <p className="text-xs text-muted-foreground">{ipStatus}</p>
-                    )}
+                    {/* İlan konumu: önce GPS veya haritadan seçim; IP yalnızca şehir önerir. */}
+                    <fieldset className="space-y-3 rounded-xl border border-border p-4">
+                      <legend className="px-1 text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                        <MapPin className="w-3 h-3 inline mr-1" />
+                        {t("geo.modeListing")}
+                      </legend>
+                      <div className="grid sm:grid-cols-2 gap-2">
+                        <Button
+                          type="button"
+                          variant="outline"
+                          onClick={() => void locateListingWithDevice()}
+                          disabled={device.state.status === "locating"}
+                        >
+                          <Navigation className="w-4 h-4 mr-2" />
+                          {device.state.status === "locating" ? t("geo.locating") : t("geo.useDevice")}
+                        </Button>
+                        <Button type="button" variant="outline" onClick={pickOnMap}>
+                          <MapPin className="w-4 h-4 mr-2" />
+                          {t("geo.pickOnMap")}
+                        </Button>
+                      </div>
+                      <GeoStatus state={device.state} />
+                      {!pickedLocation && device.state.status !== "locating" && (
+                        <p className="text-xs text-muted-foreground">{t("geo.noLocationYet")}</p>
+                      )}
 
-                    <div className="grid sm:grid-cols-2 gap-4">
-                      <div className="space-y-2">
-                        <label className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
-                          {t("shareForm.latitude")}
-                        </label>
-                        <input
-                          type="number"
-                          step="0.0001"
-                          value={latIn}
-                          onChange={(e) => setLatIn(e.target.value)}
-                          onBlur={syncCoordsToMap}
-                          className="w-full px-4 py-3 rounded-xl bg-background border border-border focus:border-primary outline-none"
-                        />
+                      <div className="grid grid-cols-2 gap-3">
+                        <div className="space-y-1">
+                          <label htmlFor="share-lat" className="text-xs text-muted-foreground">{t("shareForm.latitude")}</label>
+                          <input
+                            id="share-lat"
+                            type="text"
+                            inputMode="decimal"
+                            value={latIn}
+                            onChange={(e) => setLatIn(e.target.value)}
+                            onBlur={syncCoordsToMap}
+                            className={`w-full px-3 py-2 rounded-xl bg-background border ${coordError ? "border-destructive" : "border-border"} focus:border-primary outline-none`}
+                          />
+                        </div>
+                        <div className="space-y-1">
+                          <label htmlFor="share-lng" className="text-xs text-muted-foreground">{t("shareForm.longitude")}</label>
+                          <input
+                            id="share-lng"
+                            type="text"
+                            inputMode="decimal"
+                            value={lngIn}
+                            onChange={(e) => setLngIn(e.target.value)}
+                            onBlur={syncCoordsToMap}
+                            className={`w-full px-3 py-2 rounded-xl bg-background border ${coordError ? "border-destructive" : "border-border"} focus:border-primary outline-none`}
+                          />
+                        </div>
                       </div>
-                      <div className="space-y-2">
-                        <label className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
-                          {t("shareForm.longitude")}
-                        </label>
-                        <input
-                          type="number"
-                          step="0.0001"
-                          value={lngIn}
-                          onChange={(e) => setLngIn(e.target.value)}
-                          onBlur={syncCoordsToMap}
-                          className="w-full px-4 py-3 rounded-xl bg-background border border-border focus:border-primary outline-none"
-                        />
-                      </div>
+                      {coordError && <p className="text-xs text-destructive">{coordError}</p>}
+                      {addrHint && <p className="text-xs text-primary">{addrHint}</p>}
+                      <p className="text-xs text-muted-foreground">🔒 {t("shareExtra.locationPrivacy")}</p>
+                      {pickedLocation && (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          className="text-destructive"
+                          onClick={() => {
+                            setPickedLocation(null)
+                            setLatIn("")
+                            setLngIn("")
+                            setAddrHint("")
+                            setCoordError("")
+                            device.reset()
+                          }}
+                        >
+                          {t("shareForm.clearMap")}
+                        </Button>
+                      )}
+                    </fieldset>
+
+                    <div className="space-y-2">
+                      <label htmlFor="share-neighborhood" className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                        {t("geo.neighborhood")}
+                      </label>
+                      <input
+                        id="share-neighborhood"
+                        type="text"
+                        value={neighborhood}
+                        maxLength={80}
+                        onChange={(e) => setNeighborhood(e.target.value)}
+                        placeholder={t("geo.neighborhoodPlaceholder")}
+                        className="w-full px-4 py-3 rounded-xl bg-background border border-border focus:border-primary focus:ring-2 focus:ring-primary/20 outline-none"
+                      />
                     </div>
-                    <p className="text-xs text-muted-foreground border border-dashed border-primary/30 rounded-lg px-3 py-2">
-                      🗺️ {t("shareForm.mapHint")}
-                    </p>
-                    {addrHint && <p className="text-xs text-primary italic">{addrHint}</p>}
-                    <Button
-                      type="button"
-                      variant="outline"
-                      className="w-full"
-                      onClick={detectGPS}
-                    >
-                      {t("shareForm.useGps")}
-                    </Button>
-                    {pickedLocation && (
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        className="w-full text-destructive"
-                        onClick={() => {
-                          setPickedLocation(null)
-                          setLatIn("")
-                          setLngIn("")
-                          setAddrHint("")
-                        }}
-                      >
-                        {t("shareForm.clearMap")}
+
+                    <div className="space-y-1">
+                      <Button type="button" variant="ghost" size="sm" onClick={() => void suggestCityFromIp()}>
+                        {t("geo.ipButton")}
                       </Button>
-                    )}
+                      <p className="text-xs text-muted-foreground">{ipStatus || t("geo.ipHint")}</p>
+                    </div>
 
                     <div className="grid sm:grid-cols-2 gap-4">
-                      <div className="space-y-2">
-                        <label className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
-                          {t("shareForm.weight")}
-                        </label>
-                        <input
-                          type="number"
-                          min={0.1}
-                          max={500}
-                          step={0.1}
-                          value={weightKg}
-                          onChange={(e) => setWeightKg(e.target.value)}
-                          className={`w-full px-4 py-3 rounded-xl bg-background border ${
-                            errors.weight ? "border-destructive" : "border-border"
-                          } focus:border-primary outline-none`}
-                        />
-                        {category && weightKg && (
-                          <p className="text-xs text-primary">
-                            {t("shareForm.co2Preview", {
-                              kg: calculateFoodCo2Kg(category, parseFloat(weightKg) || 1),
-                            })}
-                          </p>
-                        )}
-                        {errors.weight && (
-                          <p className="text-xs text-destructive">{errors.weight}</p>
-                        )}
-                      </div>
                       <div className="space-y-2">
                         <label className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-2">
                           <Calendar className="w-3 h-3" />

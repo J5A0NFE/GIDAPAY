@@ -10,7 +10,6 @@ export const CATEGORY_KEYS: FoodCategory[] = [
 ]
 
 /** @deprecated Use lib/emissions/food-co2.ts — kept for backward compat */
-export { FOOD_CO2_KG_PER_KG as CO2_BY_CATEGORY } from "@/lib/emissions/food-co2"
 
 export const PENDING_USERNAME_KEY = "gidapay_pending_username"
 export const LEGACY_PENDING_USERNAME_KEY = "fs_pending_username"

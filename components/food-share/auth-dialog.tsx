@@ -19,6 +19,8 @@ import { fetchAdminUsersPreview } from "@/lib/api/profiles"
 import { useFoodShare } from "@/contexts/food-share-context"
 import { useLocale } from "@/contexts/locale-context"
 import { toast } from "sonner"
+import Link from "next/link"
+import { useErrorMessage } from "@/hooks/use-error-message"
 
 type Tab = "login" | "register" | "profile" | "admin"
 
@@ -32,6 +34,7 @@ export function AuthDialog({ open, onOpenChange }: AuthDialogProps) {
     useAuthContext()
   const { refreshListings } = useFoodShare()
   const { t } = useLocale()
+  const toMessage = useErrorMessage()
 
   const [tab, setTab] = useState<Tab>("login")
   const [email, setEmail] = useState("")
@@ -140,7 +143,7 @@ export function AuthDialog({ open, onOpenChange }: AuthDialogProps) {
     if (!confirm(t("auth.deleteConfirm"))) return
     const { error } = await deleteListingAdmin(id)
     if (error) {
-      toast.error(error.message)
+      toast.error(toMessage(error.message))
       return
     }
     await refreshListings()
@@ -263,6 +266,14 @@ export function AuthDialog({ open, onOpenChange }: AuthDialogProps) {
                       {t("auth.points")}
                     </span>
                   </p>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <Button variant="outline" asChild onClick={() => onOpenChange(false)}>
+                    <Link href="/profil">{t("nav.profile")}</Link>
+                  </Button>
+                  <Button variant="outline" asChild onClick={() => onOpenChange(false)}>
+                    <Link href="/rezervasyonlarim">{t("nav.reservations")}</Link>
+                  </Button>
                 </div>
                 {isAdmin && (
                   <Button

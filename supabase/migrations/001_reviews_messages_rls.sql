@@ -15,7 +15,8 @@ create table if not exists public.reviews (
 );
 
 -- 2. MESSAGES — add receiver_id if table already exists
-alter table public.messages add column if not exists receiver_id uuid references public.profiles(id) on delete cascade;
+-- ("if exists": sıfırdan kurulumda tablo henüz yokken hata vermesin)
+alter table if exists public.messages add column if not exists receiver_id uuid references public.profiles(id) on delete cascade;
 
 create table if not exists public.messages (
   id uuid default gen_random_uuid() primary key,
@@ -78,5 +79,13 @@ create policy "Listings are viewable by everyone"
   on public.listings for select
   using (true);
 
--- REALTIME (skip if already added — may error: "already member of publication")
-alter publication supabase_realtime add table public.messages;
+-- REALTIME — tablo zaten yayındaysa tekrar ekleme (dosya güvenle tekrar çalıştırılabilir)
+do $$
+begin
+  if not exists (
+    select 1 from pg_publication_tables
+    where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = 'messages'
+  ) then
+    alter publication supabase_realtime add table public.messages;
+  end if;
+end $$;

@@ -5,27 +5,29 @@ import { Recycle, Globe, Package, ArrowRight, Sparkles } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { useFoodShare } from "@/contexts/food-share-context"
 import { useLocale } from "@/contexts/locale-context"
+import { formatKg } from "@/lib/utils/format"
 
 export function Hero() {
-  const { stats } = useFoodShare()
+  // Etki rakamları: yalnızca tamamlanmış işlemler (get_public_stats).
+  const { impact } = useFoodShare()
   const { t } = useLocale()
 
   const statCards = [
     {
       icon: Recycle,
-      value: String(stats.itemsSaved),
+      value: formatKg(impact.rescuedKg),
       label: t("hero.statItems"),
       color: "from-secondary to-primary",
     },
     {
       icon: Globe,
-      value: `${stats.co2Kg} kg`,
+      value: `${formatKg(impact.co2eKg)} kg`,
       label: t("hero.statCo2"),
       color: "from-accent to-secondary",
     },
     {
       icon: Package,
-      value: String(stats.activeCount),
+      value: String(impact.completedCount),
       label: t("hero.statActive"),
       color: "from-primary to-accent",
     },

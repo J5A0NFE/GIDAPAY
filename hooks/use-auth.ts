@@ -27,7 +27,7 @@ export function useAuth() {
         pending ||
         (await supabase.auth.getUser()).data.user?.email?.split("@")[0] ||
         "user_" + uid.slice(0, 6)
-      const { error } = await upsertProfile(uid, username, 0)
+      const { error } = await upsertProfile(uid, username)
       if (!error && typeof window !== "undefined") {
         localStorage.removeItem(PENDING_USERNAME_KEY)
       }
@@ -74,11 +74,14 @@ export function useAuth() {
     supabase.auth.signInWithPassword({ email, password })
 
   const signUp = (email: string, password: string, username: string) =>
-    supabase.auth.signUp({ email, password }).then(async ({ data, error }) => {
+    // Kullanıcı adı auth meta verisine yazılır; veritabanındaki
+    // handle_new_user tetikleyicisi profili bu adla oluşturur.
+    supabase.auth.signUp({ email, password, options: { data: { username } } }).then(async ({ data, error }) => {
       if (error) return { data, error }
-      const uid = data.user?.id
-      if (uid) {
-        await upsertProfile(uid, username, 0)
+      // E-posta doğrulaması açıksa session gelmez; o durumda profil yazımı
+      // RLS'e takılır, tetikleyici zaten oluşturduğu için sorun değildir.
+      if (data.session && data.user) {
+        await upsertProfile(data.user.id, username)
       } else if (typeof window !== "undefined") {
         localStorage.setItem(PENDING_USERNAME_KEY, username)
       }
