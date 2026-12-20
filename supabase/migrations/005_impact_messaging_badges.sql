@@ -1,18 +1,6 @@
--- ============================================================
--- GıdaPay — 005: Konum, mesajlaşma, etki istatistikleri, puan/unvan,
---                 mahalle bazlı listeleme ve toplu talep
---
--- 004'ten SONRA çalıştırın. Tekrar çalıştırmak güvenlidir.
--- MEVCUT VERİ SİLİNMEZ. Eski tablolar (reviews dahil) yerinde kalır.
--- ============================================================
-
 begin;
 
--- ------------------------------------------------------------
--- 1. KONUM: mahalle alanı
--- Haritadan seçilen noktadan (OpenStreetMap) otomatik doldurulur, ilan
--- sahibi düzeltebilir. Mahalle bazlı listeleme bu alanı kullanır.
--- ------------------------------------------------------------
+-- Konum
 alter table public.listings add column if not exists neighborhood text;
 
 alter table public.listings drop constraint if exists listings_neighborhood_check;
@@ -21,15 +9,7 @@ alter table public.listings add constraint listings_neighborhood_check
 
 create index if not exists idx_listings_city_neighborhood on public.listings(city, neighborhood);
 
--- ------------------------------------------------------------
--- 2. MESAJLAŞMA
---
--- Eski sorunlar:
---  - Herkes herkese, herhangi bir ilan hakkında mesaj atabiliyordu.
---  - sender_username istemciden geliyordu (başkasının adıyla yazılabiliyordu).
---  - Okundu bilgisi yoktu; yeni mesaj fark edilmiyordu.
---  - Sohbet listesi için tüm mesajlar indiriliyordu.
--- ------------------------------------------------------------
+-- Mesajlaşma
 alter table public.messages add column if not exists read_at timestamptz;
 
 alter table public.messages drop constraint if exists messages_content_check;
@@ -41,11 +21,6 @@ create index if not exists idx_messages_receiver_unread
 create index if not exists idx_messages_pair_time
   on public.messages(listing_id, sender_id, receiver_id, created_at desc);
 
--- Kim kiminle, hangi ilan hakkında yazışabilir?
---  - Herkes bir ilanın SAHİBİNE o ilan hakkında yazabilir (soru sorma).
---  - İlan sahibi yalnızca o ilan hakkında kendisine daha önce yazmış ya da
---    ilanı rezerve etmiş kişiye yazabilir.
---  - İki yabancı (ikisi de ilan sahibi değil) birbirine yazamaz.
 create or replace function public.can_message(p_listing_id text, p_sender uuid, p_receiver uuid)
 returns boolean
 language sql
@@ -83,11 +58,8 @@ create policy "Authenticated users can insert messages"
     and public.can_message(listing_id, sender_id, receiver_id)
   );
 
--- Mesajlar istemciden değiştirilemez / silinemez (geçmiş korunur).
--- Okundu bilgisi yalnızca mark_conversation_read ile yazılır.
 revoke update, delete on public.messages from anon, authenticated;
 
--- Gönderen adı ve zaman damgası sunucuda atanır; okundu alanı boş başlar.
 create or replace function public.messages_before_insert()
 returns trigger
 language plpgsql
@@ -107,7 +79,6 @@ create trigger trg_messages_before_insert
   before insert on public.messages
   for each row execute function public.messages_before_insert();
 
--- Bir sohbetteki (ilan + karşı taraf) bana gelen mesajları okundu yap.
 create or replace function public.mark_conversation_read(p_listing_id text, p_other uuid)
 returns integer
 language sql
@@ -128,9 +99,6 @@ $$;
 revoke execute on function public.mark_conversation_read(text, uuid) from public, anon;
 grant execute on function public.mark_conversation_read(text, uuid) to authenticated;
 
--- Sohbet listesi: her (ilan, karşı taraf) çifti için son mesaj, okunmamış sayısı
--- ve ikisi arasındaki son rezervasyonun durumu. Tek sorguda, yalnızca
--- çağıran kullanıcının sohbetleri.
 create or replace function public.my_conversations()
 returns table (
   listing_id text,
@@ -190,28 +158,7 @@ $$;
 revoke execute on function public.my_conversations() from public, anon;
 grant execute on function public.my_conversations() to authenticated;
 
--- ------------------------------------------------------------
--- 3. CO₂e HESAPLAMA YÖNTEMİ (yiyecek türüne göre)
---
--- Kaynak: Poore, J. & Nemecek, T. (2018). Reducing food's environmental
--- impacts through producers and consumers. Science 360(6392), 987-992.
--- Değerler Our World in Data'nın yayımladığı "kg ürün başına sera gazı
--- emisyonu (kg CO₂e/kg)" verisidir (küresel ortalama, tedarik zinciri boyunca,
--- arazi kullanımı değişimi dahil, 2010 referans yılı):
---   https://ourworldindata.org/grapher/ghg-per-kg-poore
--- Carbon in Context (carbonincontext.org) da gıdalar için aynı kaynağı kullanır.
---
--- Varsayımlar (README'de de yazılı):
---  - Kurtarılan gıda, üretimi tekrar gerektirmeyen gıdadır; önlenen emisyon
---    = kurtarılan kg × o gıdanın üretim emisyonu. Çöp/metan etkisi EKLENMEZ
---    (muhafazakâr tahmin).
---  - Değerler küreseldir; Türkiye'ye özel kapsamlı bir veri seti yoktur.
---  - Sığır eti için Türkiye'de yaygın olan süt/kombine sürü değeri
---    (beef_dairy_herd) önerilir; besi sürüsü değeri ayrıca seçilebilir.
---  - Kaynağı olmayan türler (ör. "karışık / hazır yemek") için değer
---    girilmez (NULL); bu türler CO₂ toplamına katılmaz, kg toplamına katılır.
---  - Sıvılarda 1 L ≈ 1 kg kabul edilir.
--- ------------------------------------------------------------
+-- CO₂e faktörleri
 create table if not exists public.emission_factors (
   food_type text primary key,
   category text not null,
@@ -266,7 +213,6 @@ on conflict (food_type) do update
       kg_co2e_per_kg = excluded.kg_co2e_per_kg,
       source = excluded.source;
 
--- Eski 5 kategori için, türü seçilmemiş ilanlarda kullanılacak varsayılan tür.
 create or replace function public.default_food_type(p_category text)
 returns text
 language sql
@@ -281,7 +227,6 @@ as $$
   end;
 $$;
 
--- İlan alanları: yiyecek türü, ağırlık, ilan sahibinin beyan ettiği tahmini değer.
 alter table public.listings
   add column if not exists food_type text references public.emission_factors(food_type),
   add column if not exists weight_kg numeric,
@@ -294,16 +239,12 @@ alter table public.listings drop constraint if exists listings_value_check;
 alter table public.listings add constraint listings_value_check
   check (estimated_value_try is null or (estimated_value_try >= 0 and estimated_value_try <= 1000000)) not valid;
 
--- Eski ilanlar: ağırlık ayrı saklanmıyordu, eski formülle (CO₂ = katsayı × kg)
--- carbon_value'dan geri hesaplanır. Eski katsayılar: Meyve&Sebze 0.8, Ekmek 1.2,
--- Süt 2.8, Kuru 1.0, Diğer 1.5.
 update public.listings
    set weight_kg = round(carbon_value / case category
          when 'Fruits & Vegetables' then 0.8 when 'Bread & Bakery' then 1.2
          when 'Dairy Products' then 2.8 when 'Canned & Dry' then 1.0 else 1.5 end, 2)
  where weight_kg is null and coalesce(carbon_value, 0) > 0;
 
--- İlanın CO₂ TAHMİNİ (kartta gösterilen) artık sunucuda, aynı tablodan hesaplanır.
 create or replace function public.listings_compute_impact()
 returns trigger
 language plpgsql
@@ -312,7 +253,6 @@ declare
   v_factor numeric;
 begin
   if new.food_type is null or (select category from public.emission_factors where food_type = new.food_type) is distinct from new.category then
-    -- Tür seçilmediyse veya kategoriyle uyuşmuyorsa kategorinin varsayılan türü.
     new.food_type := public.default_food_type(new.category);
   end if;
   select kg_co2e_per_kg into v_factor from public.emission_factors where food_type = new.food_type;
@@ -326,24 +266,14 @@ create trigger trg_listings_compute_impact
   before insert or update of food_type, weight_kg, category on public.listings
   for each row execute function public.listings_compute_impact();
 
--- ------------------------------------------------------------
--- 4. HESAP TÜRÜ (bireysel / işletme / yardım kuruluşu)
--- Kullanıcının kendi beyanıdır (doğrulama yapılmaz). Ana sayfadaki
--- "katılan işletme sayısı" ve mahalle ekranındaki etiketler bunu kullanır.
--- ------------------------------------------------------------
+-- Hesap türleri
 alter table public.profiles add column if not exists account_type text not null default 'individual';
 alter table public.profiles drop constraint if exists profiles_account_type_check;
 alter table public.profiles add constraint profiles_account_type_check
   check (account_type in ('individual', 'business', 'charity'));
 grant update (account_type) on public.profiles to authenticated;
 
--- ------------------------------------------------------------
--- 5. REZERVASYON ANLIK KAYDI, PUAN DEFTERİ, İŞLEM DEĞERLENDİRMESİ, UNVANLAR
--- ------------------------------------------------------------
-
--- 5.1 Teslimat tamamlandığı anda etki değerleri rezervasyona KOPYALANIR.
--- İstatistikler yalnızca bu kopyalardan toplanır; ilan sonradan düzenlense,
--- silinse ya da katsayılar güncellense bile geçmiş rakamlar değişmez.
+-- Rezervasyon etki kayıtları
 alter table public.reservations
   add column if not exists weight_kg numeric,
   add column if not exists co2e_kg numeric,
@@ -355,7 +285,6 @@ alter table public.reservations
 
 create index if not exists idx_reservations_completed on public.reservations(status, completed_at) where status = 'completed';
 
--- 005'ten önce tamamlanmış işlemler: o gün gösterilen CO₂ değeri korunur.
 update public.reservations r
    set weight_kg = l.weight_kg,
        co2e_kg = coalesce(l.carbon_value, 0),
@@ -366,8 +295,7 @@ update public.reservations r
   from public.listings l
  where r.listing_id = l.id and r.status = 'completed' and r.method_version is null;
 
--- 5.2 Puan defteri: her puan bir olaydır ve (kullanıcı, neden, işlem) başına
--- en fazla BİR kez yazılabilir. profiles.score bu defterin toplamıdır.
+-- Puan defteri
 create table if not exists public.score_events (
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null references public.profiles(id) on delete cascade,
@@ -383,7 +311,6 @@ drop policy if exists "Users see own score events" on public.score_events;
 create policy "Users see own score events" on public.score_events for select using (auth.uid() = user_id);
 revoke insert, update, delete on public.score_events from anon, authenticated;
 
--- Mevcut puanlar kaybolmasın: bugünkü puan "eski puan" olayı olarak deftere girer (bir kez).
 insert into public.score_events (user_id, reason, points)
 select id, 'legacy', score from public.profiles where score > 0
 on conflict do nothing;
@@ -408,14 +335,12 @@ as $$
 begin
   insert into public.score_events (user_id, reason, reservation_id, points)
   values (p_user, p_reason, p_reservation, p_points)
-  on conflict do nothing;  -- aynı işlemden ikinci kez puan YOK
+  on conflict do nothing;
   perform public.recompute_score(p_user);
 end;
 $$;
 
--- 5.3 İşlem değerlendirmesi: yalnızca TAMAMLANMIŞ bir işlemin iki tarafı,
--- birbirini bir kez (1-5 yıldız) değerlendirebilir. Herkese açık ilan
--- yorumlarının (reviews tablosu) yerini alır; o tablo yerinde bırakıldı.
+-- İşlem değerlendirmeleri
 create table if not exists public.transaction_reviews (
   id uuid primary key default gen_random_uuid(),
   reservation_id uuid not null references public.reservations(id) on delete cascade,
@@ -433,7 +358,7 @@ create policy "Parties see their reviews" on public.transaction_reviews
   for select using (auth.uid() in (rater_id, ratee_id));
 revoke insert, update, delete on public.transaction_reviews from anon, authenticated;
 
--- 5.4 Unvanlar
+-- Unvanlar
 create table if not exists public.user_badges (
   user_id uuid not null references public.profiles(id) on delete cascade,
   badge_key text not null check (badge_key in ('first_donation', 'philanthropist', 'food_rescuer', 'neighborhood_hero', 'trusted_user')),
@@ -445,14 +370,6 @@ drop policy if exists "Badges are public" on public.user_badges;
 create policy "Badges are public" on public.user_badges for select using (true);
 revoke insert, update, delete on public.user_badges from anon, authenticated;
 
--- Unvan koşulları (yalnızca tamamlanmış işlemler sayılır; kazanılan unvan kalıcıdır):
---  first_donation    İlk Bağış          : ilan sahibi olarak ≥ 1 tamamlanmış bağış
---  philanthropist    Hayırsever         : ilan sahibi olarak ≥ 10 tamamlanmış bağış
---  food_rescuer      Gıda Kurtarıcısı   : verdiği + aldığı toplam ≥ 50 kg gıda
---  neighborhood_hero Mahalle Kahramanı  : aynı mahallede ≥ 5 tamamlanmış bağış
---  trusted_user      Güvenilir Kullanıcı: ≥ 5 tamamlanmış işlem, ≥ 3 değerlendirme
---                                         ve ortalama ≥ 4, kendi iptal ettiği
---                                         onaylı rezervasyon sayısı ≤ işlem/5
 create or replace function public.award_badges(p_user uuid)
 returns void
 language plpgsql
@@ -505,9 +422,7 @@ begin
 end;
 $$;
 
--- 5.5 Teslimat onayı (004'teki fonksiyonun yerine geçer).
--- İki onay tamamlanınca: rezervasyon 'completed', ilan 'delivered', etki
--- değerleri kopyalanır, puanlar deftere yazılır, unvanlar kontrol edilir.
+-- Teslimat onayı
 create or replace function public.confirm_handover(p_reservation_id uuid)
 returns public.reservations
 language plpgsql
@@ -572,8 +487,7 @@ begin
 end;
 $$;
 
--- 5.6 İşlemi değerlendir. Puan etkisi (değerlendirilen kişiye, işlem başına bir kez):
---   5★ +3, 4★ +1, 3★ 0, 2★ -1, 1★ -2   (toplam puan 0'ın altına inmez)
+-- İşlem değerlendirme
 create or replace function public.review_transaction(p_reservation_id uuid, p_rating integer, p_comment text default null)
 returns public.transaction_reviews
 language plpgsql
@@ -613,7 +527,7 @@ begin
 end;
 $$;
 
--- 5.7 Bir kullanıcının herkese açık etki özeti (profil). Yalnızca toplamlar döner.
+-- Kullanıcı etki özeti
 create or replace function public.user_impact(p_user uuid)
 returns json
 language sql
@@ -635,8 +549,7 @@ as $$
   where status = 'completed' and p_user in (owner_id, requester_id);
 $$;
 
--- 5.8 Ana sayfa istatistikleri (004'teki get_public_stats yerine).
--- Etki rakamları YALNIZCA tamamlanmış işlemlerin anlık kayıtlarından toplanır.
+-- Genel istatistikler
 create or replace function public.get_public_stats()
 returns json
 language sql
@@ -663,11 +576,7 @@ as $$
   );
 $$;
 
--- ------------------------------------------------------------
--- 6. MAHALLE BAZLI LİSTELEME VE TOPLU TALEP
--- ------------------------------------------------------------
-
--- Bir şehirdeki mahalleler: aktif ilan sayısı ve ilan veren farklı kişi/işletme sayısı.
+-- Mahalle listesi
 create or replace function public.neighborhood_overview(p_city text)
 returns table (neighborhood text, active_count integer, owner_count integer, business_count integer)
 language sql
@@ -690,7 +599,7 @@ as $$
   limit 200;
 $$;
 
--- Aktif ilanı olan şehirler (mahalle ekranındaki şehir seçimi için).
+-- İlanı olan şehirler
 create or replace function public.cities_with_listings()
 returns table (country text, city text, active_count integer)
 language sql
@@ -706,11 +615,7 @@ as $$
   limit 200;
 $$;
 
--- Toplu talep (yalnızca "yardım kuruluşu" hesapları): birden fazla ilan için tek seferde rezervasyon talebi.
--- Her ilan için ayrı bir 'pending' rezervasyon açılır (ilan sahipleri ayrı
--- ayrı onaylar); hepsi aynı bulk_request_id ile işaretlenir. Müsait olmayan
--- ilanlar atlanır ve sonuçta nedeni bildirilir. İlanlar sabit bir sırayla
--- kilitlenir (kilitlenme/deadlock önlemi). En fazla 20 ilan.
+-- Toplu talep
 create or replace function public.reserve_listings_bulk(p_listing_ids text[], p_note text default null)
 returns table (listing_id text, result text, reservation_id uuid)
 language plpgsql
@@ -728,8 +633,6 @@ begin
   if v_uid is null then
     raise exception 'GP_AUTH_REQUIRED';
   end if;
-  -- Toplu talep yardım kuruluşları içindir (hesap türü beyanı). Bireysel
-  -- kullanıcılar ilanları tek tek talep eder.
   if not exists (select 1 from public.profiles where id = v_uid and account_type = 'charity') then
     raise exception 'GP_CHARITY_ONLY';
   end if;
@@ -768,7 +671,6 @@ begin
 end;
 $$;
 
--- Yetkiler
 revoke execute on function public.recompute_score(uuid) from public, anon, authenticated;
 revoke execute on function public.add_score_event(uuid, text, uuid, integer) from public, anon, authenticated;
 revoke execute on function public.award_badges(uuid) from public, anon, authenticated;
@@ -787,9 +689,7 @@ grant execute on function public.user_impact(uuid) to anon, authenticated;
 grant execute on function public.neighborhood_overview(text) to anon, authenticated;
 grant execute on function public.cities_with_listings() to anon, authenticated;
 
--- Türü olmayan eski ilanlara kategorinin varsayılan türünü ata; tetikleyici
--- CO₂ tahminini yeni yöntemle yeniden hesaplar. Bu, tamamlanmış işlemlerin
--- anlık kayıtları (5.1) alındıktan SONRA yapılır; geçmiş rakamlar değişmez.
+-- Eski ilanlara varsayılan türü ata
 update public.listings set food_type = public.default_food_type(category) where food_type is null;
 
 -- Mevcut tamamlanmış işlemler için unvanları bir kez hesapla.
